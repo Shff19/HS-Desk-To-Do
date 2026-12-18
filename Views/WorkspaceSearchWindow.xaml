@@ -11,14 +11,30 @@
                  ToolTip="直接输入关键词查找；输入「>」仅搜命令与主题；输入「+ 内容」快速新建待办" />
         <TextBlock x:Name="Hint" DockPanel.Dock="Bottom" Margin="0,8,0,0" FontSize="11.5" TextWrapping="Wrap"
                    Foreground="{DynamicResource MutedTextBrush}" />
-        <ListBox x:Name="Results" DisplayMemberPath="Label" AutomationProperties.Name="分组查找结果"
+        <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel x:Name="EmptyState" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
+            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" />
+            <TextBlock Text="没有匹配的结果" Margin="8,0,12,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="ClearSearch" Content="清除搜索" Click="ClearSearch_Click" />
+        </StackPanel>
+        <ListBox x:Name="Results" Grid.Row="1" AutomationProperties.Name="分组查找结果"
                  VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling"
                  Background="{DynamicResource SurfaceStrongBrush}" Foreground="{DynamicResource TextBrush}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  SelectionChanged="Results_SelectionChanged" MouseDoubleClick="Results_DoubleClick">
             <ListBox.GroupStyle><GroupStyle><GroupStyle.HeaderTemplate><DataTemplate>
-                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" Margin="5,8,0,2"/>
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" Margin="8,8,0,4"/>
             </DataTemplate></GroupStyle.HeaderTemplate></GroupStyle></ListBox.GroupStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+            </ListBox.ItemTemplate>
         </ListBox>
+        </Grid>
     </DockPanel>
 </Window>
