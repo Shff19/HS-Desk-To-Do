@@ -292,8 +292,17 @@ internal static partial class RegressionValidation
             var dialog = Application.Current.Windows.OfType<WorkspaceSearchWindow>().Single();
             try
             {
-                Named<TextBox>(dialog, "QueryBox").Text = "术语表";
+                var query = Named<TextBox>(dialog, "QueryBox");
                 var results = Named<ListBox>(dialog, "Results");
+                var empty = Named<StackPanel>(dialog, "EmptyState");
+                query.Text = new string('z', 600);
+                Check(dialog.Selection?.Group == "创建" && empty.IsVisible, "Keep quick add and offer a reset for a long query.");
+                query.Text = ">" + query.Text;
+                Check(results.Items.Count == 0 && empty.IsVisible, "An unmatched command must offer a reset.");
+                Named<Button>(dialog, "ClearSearch").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(query.Text.Length == 0 && !empty.IsVisible && results.Items.Count > 0,
+                    "Clearing the search must restore results without executing a command.");
+                query.Text = "术语表";
                 var hits = results.Items.Cast<WorkspaceHit>().ToList();
                 groups.UnionWith(hits.Select(h => h.Group));
                 results.SelectedItem = hits.FirstOrDefault(h => h.Group == "子任务");

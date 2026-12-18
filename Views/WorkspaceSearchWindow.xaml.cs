@@ -42,10 +42,20 @@ internal partial class WorkspaceSearchWindow : Window
 
     private void Results_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateHint();
 
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        QueryBox.Clear();
+        QueryBox.Focus();
+    }
+
     private void ApplyQuery()
     {
         var items = PaletteQuery.Filter(_entries, QueryBox.Text, _quickAdd);
         _visibleCount = items.Count;
+        var query = QueryBox.Text.Trim();
+        var quickAddOnly = items.Count == 1 && items[0].Group == "创建";
+        EmptyState.Visibility = query.Length > 0 && query[0] is not ('+' or '＋') && (items.Count == 0 || quickAddOnly)
+            ? Visibility.Visible : Visibility.Collapsed;
         var view = new ListCollectionView(items);
         view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(WorkspaceHit.Group)));
         Results.ItemsSource = view;
@@ -65,6 +75,11 @@ internal partial class WorkspaceSearchWindow : Window
             return;
         }
 
+        if (Selection is { Group: "创建" })
+        {
+            Hint.Text = "按 Enter 快速新建待办 · Esc 返回";
+            return;
+        }
         if (Selection is { CompleteAction: not null, FocusAction: not null })
         {
             Hint.Text = $"{_visibleCount} 项 · Enter 详情 · Shift+Enter 完成 · Alt+Enter 专注 25m · Esc 返回";
@@ -84,6 +99,7 @@ internal partial class WorkspaceSearchWindow : Window
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.Enter && ClearSearch.IsKeyboardFocused) return;
         if (key == Key.Escape) { DialogResult = false; e.Handled = true; }
         else if (key == Key.Enter && Selection is { } hit)
         {
