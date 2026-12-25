@@ -11,11 +11,19 @@ public static partial class QuickCaptureParser
     [GeneratedRegex(@"^(?<next>下)?(?:周|星期)(?<day>[一二三四五六日天])")]
     private static partial Regex WeekdayPattern();
 
-    [GeneratedRegex(@"^(?<month>\d{1,2})月(?<day>\d{1,2})日?")]
+    [GeneratedRegex(@"^(?<month>\d{1,2})月(?<day>\d{1,2})(?!\d)日?")]
     private static partial Regex MonthDayPattern();
 
-    // A time token must be followed by a space so "3个文件" stays part of the title.
-    [GeneratedRegex(@"^(?:(?<period>上午|中午|下午|晚上)\s*)?(?<hour>\d{1,2})(?:\s*[:：]\s*(?<minute>\d{2})|\s*点(?:\s*(?<minute2>\d{1,2})\s*分?)?)?(?=\s)")]
+    // Require 分 after a separated minute so "3点 2 份报价" keeps the quantity in the title.
+    // Capture malformed colon minutes as well, to reject the entire prefix instead of just the clock.
+    [GeneratedRegex("""
+        ^(?:(?<period>上午|中午|下午|晚上)\s*)?(?<hour>\d{1,2})
+        (?:
+            \s*[:：]\s*(?<clockMinute>\d*)
+          | \s*点(?:(?<half>半)|(?<minute>\d{1,2})(?:\s*分)?|\s+(?<minute>\d{1,2})\s*分)?
+        )?
+        (?=\s|$)
+        """, RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex TimePattern();
 
     [GeneratedRegex(@"(?:^|\s)(?<tag>#[^\s#!！]+|[!！](?:紧急|高|低|中|urgent|high|low|normal))(?=$|\s)", RegexOptions.IgnoreCase)]
@@ -34,7 +42,7 @@ public static partial class QuickCaptureParser
         var useDate = !literal.HasFlag(QuickField.Deadline);
         var trimmed = text.TrimStart();
         var offset = text.Length - trimmed.Length;
-        if (!TrySplit(trimmed.TrimEnd(), today, out var date, out var clock, out var dateEnd, out var timeEnd))
+        if (!TrySplit(trimmed.TrimEnd(), today, dueDate, out var date, out var clock, out var dateEnd, out var timeEnd))
         {
             return (0, 0, useDate ? dueDate : null, null);
         }
@@ -58,10 +66,16 @@ public static partial class QuickCaptureParser
         var resolvedProject = literal.HasFlag(QuickField.Project) ? "" : project.Trim();
         var priority = TodoPriority.Normal;
         var fields = QuickField.None;
-        var matches = MetadataTagPattern().Matches(raw);
+        IReadOnlyList<Match> matches = raw.AsSpan().IndexOfAny('#', '!', '！') < 0 ? [] : MetadataTagPattern().Matches(raw);
         // Parse the same date/time prefix regardless of which tags are kept literally.
         // Spaces retain original offsets, including when a tag precedes or splits the prefix.
-        var masked = matches.Count == 0 ? raw : MetadataTagPattern().Replace(raw, m => new string(' ', m.Length));
+        var masked = raw;
+        if (matches.Count > 0)
+        {
+            var chars = raw.ToCharArray();
+            foreach (var match in matches) Array.Fill(chars, ' ', match.Index, match.Length);
+            masked = new string(chars);
+        }
         var hasTags = matches.Count > 0 && !string.IsNullOrWhiteSpace(masked);
         var prefix = ReadPrefix(hasTags ? masked : raw, dueDate, today, literal);
         string parsedTitle;
@@ -69,7 +83,7 @@ public static partial class QuickCaptureParser
         {
             var remove = new bool[raw.Length];
             Array.Fill(remove, true, prefix.Start, prefix.Length);
-            foreach (Match match in matches)
+            foreach (var match in matches)
             {
                 var token = match.Groups["tag"].Value;
                 var field = token[0] == '#' ? QuickField.Project : QuickField.Priority;
@@ -103,18 +117,19 @@ public static partial class QuickCaptureParser
         return new(parsedTitle, prefix.DueDate, prefix.ReminderAt, resolvedProject, priority, fields);
     }
 
-    private static bool TrySplit(string text, DateTime today, out DateTime date, out TimeSpan? clock,
+    private static bool TrySplit(string text, DateTime today, DateTime? selectedDate, out DateTime date, out TimeSpan? clock,
         out int dateEnd, out int timeEnd)
     {
-        date = today.Date;
         clock = null;
         var index = 0;
         var sawDate = TryTakeDate(text, today, ref index, out date);
+        // Resolve the reminder before the user independently opts out of the deadline.
+        if (!sawDate) date = (selectedDate ?? today).Date;
         dateEnd = timeEnd = index;
         SkipSpace(text, ref index);
         if (TryTakeTime(text, ref index, out var time, out var invalid))
         {
-            if (invalid)
+            if (invalid || time > DateTime.MaxValue - date)
             {
                 return false;
             }
@@ -140,16 +155,11 @@ public static partial class QuickCaptureParser
             return true;
         }
 
-        if (StartsWith(text, index, "明天"))
+        if (StartsWith(text, index, "明天") || StartsWith(text, index, "后天"))
         {
-            date = today.Date.AddDays(1);
-            index += 2;
-            return true;
-        }
-
-        if (StartsWith(text, index, "后天"))
-        {
-            date = today.Date.AddDays(2);
+            var days = text[index] == '明' ? 1 : 2;
+            if (days > (DateTime.MaxValue - date).Days) return false;
+            date = date.AddDays(days);
             index += 2;
             return true;
         }
@@ -158,7 +168,11 @@ public static partial class QuickCaptureParser
         var week = WeekdayPattern().Match(rest);
         if (week.Success && TryWeekday(week.Groups["day"].Value[0], out var weekday))
         {
-            date = WeekdayOnOrAfter(today.Date, weekday, week.Groups["next"].Success);
+            // Compare Monday-based indices before adding days, including in the last week of year 9999.
+            var days = ((int)weekday + 6) % 7 - ((int)today.DayOfWeek + 6) % 7;
+            if (days < 0 || week.Groups["next"].Success) days += 7;
+            if (days > (DateTime.MaxValue - date).Days) return false;
+            date = date.AddDays(days);
             index += week.Length;
             return true;
         }
@@ -203,24 +217,6 @@ public static partial class QuickCaptureParser
         return false;
     }
 
-    private static DateTime WeekdayOnOrAfter(DateTime today, DayOfWeek day, bool nextWeek)
-    {
-        var mondayOffset = ((int)today.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
-        var monday = today.AddDays(-mondayOffset);
-        var delta = ((int)day - (int)DayOfWeek.Monday + 7) % 7;
-        var date = monday.AddDays(delta);
-        if (nextWeek)
-        {
-            date = date.AddDays(7);
-        }
-        else if (date < today)
-        {
-            date = date.AddDays(7);
-        }
-
-        return date;
-    }
-
     private static bool TryWeekday(char name, out DayOfWeek day)
     {
         day = name switch
@@ -247,24 +243,22 @@ public static partial class QuickCaptureParser
         }
 
         var match = TimePattern().Match(text[index..]);
-        if (!match.Success || !int.TryParse(match.Groups["hour"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var hour))
+        if (!match.Success || !int.TryParse(match.Groups["hour"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var hour))
         {
             return false;
         }
 
         var period = match.Groups["period"].Value;
-        var hasTimeMarker = match.Groups["minute"].Success
-            || match.Value.Contains('点')
-            || match.Value.Contains(':')
-            || match.Value.Contains('：');
-        if (string.IsNullOrEmpty(period) && !hasTimeMarker)
+        var clockMinute = match.Groups["clockMinute"];
+        if (string.IsNullOrEmpty(period) && !clockMinute.Success && !match.ValueSpan.Contains('点'))
         {
             return false;
         }
 
-        var minuteText = match.Groups["minute"].Success ? match.Groups["minute"].Value : match.Groups["minute2"].Value;
-        var minute = 0;
-        if (!string.IsNullOrEmpty(minuteText) && !int.TryParse(minuteText, NumberStyles.None, CultureInfo.InvariantCulture, out minute))
+        var minutes = clockMinute.Success ? clockMinute : match.Groups["minute"];
+        var minute = match.Groups["half"].Success ? 30 : 0;
+        if ((clockMinute.Success && clockMinute.Length != 2)
+            || (minutes.Success && !int.TryParse(minutes.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out minute)))
         {
             invalid = true;
             return true;
@@ -294,7 +288,7 @@ public static partial class QuickCaptureParser
             return hour is >= 0 and <= 23;
         }
 
-        if (hour is < 0 or > 12)
+        if (hour is < 1 or > 12 || (period == "中午" && hour is > 2 and < 11))
         {
             return false;
         }

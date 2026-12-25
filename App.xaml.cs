@@ -196,7 +196,7 @@ public partial class App : System.Windows.Application
                     "capture-inbox-preview", "personal-day-planning", "work-time-blocks", "workspace-quick-find", "job-intake-correction", "focus-session", "command-palette",
                     "background-save-ordering", "delayed-focus-actions", "deferred-workbench-refresh",
                     "coalesced-note-save", "early-reminder-snooze", "task-row-reconciliation", "live-reminder-inbox", "dark-reminder-contrast",
-                    "exit-retry", "job-card-reuse" },
+                    "exit-retry", "job-card-reuse", "quick-capture-clock" },
                 error
             }, new JsonSerializerOptions { WriteIndented = true }));
         }

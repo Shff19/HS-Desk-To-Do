@@ -11,6 +11,113 @@ namespace DeskTodoWidget.Services;
 
 internal static partial class RegressionValidation
 {
+    private static void RunQuickCaptureClockChecks(string directory)
+    {
+        var today = new DateTime(2032, 1, 28);
+        var selected = new DateTime(2032, 2, 29);
+        Check(QuickCaptureParser.Parse("14:30 评审", selected, today) == ("评审", selected, selected.AddHours(14.5)),
+            "A clock without a written date must honor the date picker.");
+        Check(QuickCaptureParser.Parse("明天上午9点半 评审", selected, today) == ("评审", today.AddDays(1), today.AddDays(1).AddHours(9.5))
+            && QuickCaptureParser.Parse("14点半 评审", null, today) == ("评审", today, today.AddHours(14.5)),
+            "Written dates take precedence; the default day for a clock stays today.");
+        var yearEnd = new DateTime(2032, 12, 31);
+        Check(QuickCaptureParser.Parse("晚上12点半 交接", yearEnd, today) == ("交接", yearEnd, new DateTime(2033, 1, 1, 0, 30, 0)),
+            "Nighttime 12:30 crosses the year boundary without moving the deadline.");
+        foreach (var (clock, minutes) in new[] { ("00:00", 0), ("上午12点半", 30), ("中午12点", 720),
+                     ("下午12:30", 750), ("下午3点05分", 905), ("下午3点 5分", 905), ("23：59", 1439) })
+            Check(QuickCaptureParser.Parse(clock + " 评审", selected, today) == ("评审", selected, selected.AddMinutes(minutes)),
+                $"The selected leap day must survive 12- and 24-hour input: {clock}");
+        Check(QuickCaptureParser.Parse("3点 2 份报价", selected, today) == ("2 份报价", selected, selected.AddHours(3)),
+            "A quantity in the title must not be consumed as minutes.");
+        foreach (var text in new[] { "晚上0点半 交接", "中午10点半 开会", "下午13点半 交接", "明天 14:3 评审",
+                     "明天 24:00 归档", "明天 12:60 归档", "2月30日 交接", "3月123日 核对", "3点半成品", "3点半", "3 份文件" })
+            Check(QuickCaptureParser.Parse(text, selected, today) == (text, selected, null),
+                $"Invalid or incomplete times must preserve the text and explicit selection: {text}");
+        foreach (var text in new[] { "晚上12点半 交接", "明天 交接", "后天 交接", "下周五 交接" })
+            Check(QuickCaptureParser.Parse(text, DateTime.MaxValue.Date, DateTime.MaxValue) == (text, DateTime.MaxValue.Date, null),
+                $"Out-of-range dates must remain literal: {text}");
+
+        const string input = "#手册 下午3点半 校对 !高";
+        var reminderOnly = QuickCaptureParser.Analyze(input, selected, "", today, QuickField.Deadline);
+        var deadlineOnly = QuickCaptureParser.Analyze(input, selected, "", today, QuickField.Reminder);
+        Check(reminderOnly.Title == "校对" && reminderOnly.DueDate is null && reminderOnly.ReminderAt == selected.AddHours(15.5)
+            && deadlineOnly.Title == "下午3点半 校对" && deadlineOnly.DueDate == selected && deadlineOnly.ReminderAt is null,
+            "Declining one field must preserve the other field's date and any literal clock text.");
+        var literal = QuickCaptureParser.Analyze(input, selected, "", today,
+            QuickField.Deadline | QuickField.Reminder | QuickField.Project | QuickField.Priority);
+        Check(literal.Title == input && literal.Fields == QuickField.None, "Declining all fields must preserve the entire input.");
+
+        var store = new AppDataStore(Path.Combine(directory, "capture-clock.json"));
+        using var runtime = new AppRuntime(store, false);
+        var existing = new TodoTask { Title = "原有事项", Notes = "保留备注", Checklist = [new() { Title = "核对" }],
+            DueDate = selected, ReminderAt = selected.AddHours(8), ReminderSent = true };
+        runtime.State.Tasks.Add(existing);
+        runtime.State.ReminderInbox.Add(existing.Id);
+        runtime.State.DueReminderDeliveries[existing.Id] = selected.AddHours(9);
+        Check(runtime.PersistState(), "The existing task must save.");
+        var before = JsonSerializer.Serialize(store.Load().Tasks.Single());
+
+        var year = DateTime.Today.Year + 1;
+        if (DateTime.IsLeapYear(year)) year++;
+        var january = new DateTime(year, 1, 31);
+        runtime.AddQuickTask(input, january, "");
+        var snapshot = store.Load();
+        var saved = snapshot.Tasks.Last();
+        Check(snapshot.Tasks.Count == 2 && before == JsonSerializer.Serialize(snapshot.Tasks.First())
+            && snapshot.ReminderInbox.SequenceEqual([existing.Id]) && snapshot.DueReminderDeliveries[existing.Id] == selected.AddHours(9),
+            "Adding a timed task must preserve existing tasks, pending reminders and deliveries.");
+        Check(saved.Title == "校对" && saved.Project == "手册" && saved.Priority == TodoPriority.High
+            && saved.DueDate == january && saved.ReminderAt == january.AddHours(15.5) && !saved.ReminderSent
+            && !ReminderSchedule.NeedsDelivery(saved, snapshot, january.AddHours(9).AddSeconds(-1))
+            && ReminderSchedule.NeedsDelivery(saved, snapshot, january.AddHours(9)),
+            "The custom clock and the independent deadline alert must survive reload.");
+        var task = runtime.State.Tasks.Last();
+        runtime.State.ReminderInbox.Add(task.Id);
+        runtime.State.DueReminderDeliveries[task.Id] = january.AddHours(9);
+        runtime.DismissTaskReminder(task);
+        Check(store.Load().Tasks.Last() is { ReminderSent: false } afterDismiss && afterDismiss.ReminderAt == january.AddHours(15.5),
+            "Acknowledging a deadline must preserve the later custom reminder.");
+        runtime.SetRepeat(task, RepeatRule.Monthly);
+        runtime.ToggleTaskCompleted(task, true);
+        var feb = runtime.State.Tasks.Single(t => t.Id == task.NextOccurrenceId);
+        runtime.ToggleTaskCompleted(feb, true);
+        var march = runtime.State.Tasks.Single(t => t.Id == feb.NextOccurrenceId);
+        Check(feb.DueDate == new DateTime(year, 2, 28) && march.DueDate == new DateTime(year, 3, 31)
+            && feb.ReminderAt == feb.DueDate?.AddHours(15.5) && march.ReminderAt == march.DueDate?.AddHours(15.5),
+            "Monthly reminders must retain the selected clock and recover the 31st after a short February.");
+    }
+
+    private static void CheckClockPreview(string directory)
+    {
+        var store = new AppDataStore(Path.Combine(directory, "capture-preview.json"));
+        var runtime = new AppRuntime(store, false);
+        var widget = new FloatingWidgetWindow(runtime);
+        try
+        {
+            Named<TextBox>(widget, "QuickTitleBox").Text = "#手册 下午3点半 校对 !高";
+            Named<Button>(widget, "QuickDueTomorrow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var preview = Named<CheckBox>(widget, "PreviewReminder");
+            Check(preview.Visibility == Visibility.Visible && Equals(preview.Content, $"提醒 {DateTime.Today.AddDays(1):M/d} 15:30"),
+                "Selecting tomorrow after typing must move the reminder preview.");
+            var january = new DateTime(DateTime.Today.Year + 1, 1, 31);
+            Named<DatePicker>(widget, "QuickDueDatePicker").SelectedDate = january;
+            Check(runtime.PersistState(), "The quick capture draft must save.");
+            runtime.State.QuickDraft = store.Load().QuickDraft;
+            widget.RestoreQuickDraft();
+            Check(Equals(preview.Content, $"提醒 {january:M/d} 15:30"), "Restoring a draft must keep its custom reminder date.");
+            Call(widget, "SaveQuickTask");
+            var saved = store.Load().Tasks.Single();
+            Check(saved.Title == "校对" && saved.Project == "手册" && saved.Priority == TodoPriority.High
+                && saved.DueDate == january && saved.ReminderAt == january.AddHours(15.5) && !saved.ReminderSent,
+                "The saved deadline, reminder and tags must agree with the preview.");
+        }
+        finally
+        {
+            runtime.Dispose();
+            widget.Close();
+        }
+    }
+
     private static void RunPlanningChecks(string directory)
     {
         var wednesday = new DateTime(2032, 1, 28);
@@ -37,6 +144,7 @@ internal static partial class RegressionValidation
         Check(!ShortcutTarget.TryCaptureSource("javascript:alert(1)", out _) && ShortcutTarget.TryCaptureSource("\"C:\\work\\手册.docx\"", out var path)
             && path == "C:\\work\\手册.docx", "Capture only records an explicit valid file or web reference.");
 
+        CheckClockPreview(directory);
         CheckPlanPersistence(directory, wednesday);
         CheckPlanningSurfaces(directory);
     }
@@ -85,6 +193,7 @@ internal static partial class RegressionValidation
         runtime.ToggleTaskCompleted(feb, true);
         var march = runtime.State.Tasks.Single(t => t.Id == feb.NextOccurrenceId);
         Check(feb.DueDate == new DateTime(leapYear, 2, 29) && march.DueDate == new DateTime(leapYear, 3, 31)
+            && feb.ReminderAt == feb.DueDate?.AddHours(9) && march.ReminderAt == march.DueDate?.AddHours(9)
             && feb.Plan is null && march.Plan is null && !march.NeedsTriage, "New occurrences must not inherit personal plans or drift after February.");
         runtime.ClearDayPlan(idea);
         Check(idea.Plan is null && !idea.NeedsTriage, "Removing a plan must not send an item back to the inbox.");
