@@ -42,8 +42,11 @@ public sealed partial class AppRuntime
                 : "";
             ThemedMessageBox.Show(owner, $"已导出全部数据：{State.Tasks.Count} 项事项{jobNote}、{State.Notes.Count} 张便签、{State.Shortcuts.Count} 个快捷入口，以及设置、历史、提醒和草稿。\n在新版的“设置 → 事项与数据 → 导入完整数据”中选择此文件即可。\n\n外部快捷目标、图标和提醒媒体保留原路径。{ReminderMediaSummary(State.Settings.Reminders)}", "完整数据导出成功");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ThemedMessageBox.Show(owner, ex.Message, "导出失败"); }
+        catch (Exception ex) when (IsBackupError(ex)) { ThemedMessageBox.Show(owner, ex.Message, "导出失败"); }
     }
+
+    private static bool IsBackupError(Exception ex) => ex is InvalidDataException or IOException
+        or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or NotSupportedException;
 
     public bool ImportWorkspace(Window owner)
     {
@@ -104,7 +107,7 @@ public sealed partial class AppRuntime
             notify("完整数据已导入，可继续使用。导入前的数据已自动备份到本地数据目录。", "导入完成");
             return true;
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (IsBackupError(ex))
         { notify(ex.Message, "导入失败，当前数据已保留"); return false; }
     }
     internal void RestoreWorkspace(Models.AppState imported)

@@ -1,4 +1,6 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Unicode;
 using System.Text.Json.Serialization;
 using DeskTodoWidget.Models;
 
@@ -11,11 +13,17 @@ namespace DeskTodoWidget.Services;
 public sealed class AppDataStore
 {
     private readonly bool _importPortableData;
-    private readonly JsonSerializerOptions _serializerOptions = new()
+    private const int BackupByteLimit = 20 * 1024 * 1024;
+    private static readonly JsonSerializerOptions _serializerOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Converters = { new JsonStringEnumConverter() }
+    };
+    private static readonly JsonSerializerOptions CompactBackupOptions = new(_serializerOptions)
+    {
+        WriteIndented = false,
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
     };
 
     public AppDataStore(string? dataFilePath = null)
@@ -254,15 +262,15 @@ public sealed class AppDataStore
 
     public static AppState ReadBackup(string path)
     {
-        var info = new FileInfo(path);
-        if (!info.Exists || info.Length > 20 * 1024 * 1024) throw new InvalidDataException("备份不存在或超过 20 MB。");
-        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new JsonStringEnumConverter() } };
-        var raw = File.ReadAllText(path);
+        using var stream = File.OpenRead(path);
+        if (stream.Length > BackupByteLimit) throw new InvalidDataException("备份超过 20 MB。");
+        using var reader = new StreamReader(stream);
+        var raw = reader.ReadToEnd();
         using var document = JsonDocument.Parse(raw);
         if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("schemaVersion", out _)
             || !HasWorkspacePayload(document.RootElement)) throw new InvalidDataException("不是有效的桌面待办备份。");
         var migrated = JobSchema.MigrateJson(raw);
-        var state = JsonSerializer.Deserialize<AppState>(migrated, options) ?? throw new InvalidDataException("备份为空。");
+        var state = JsonSerializer.Deserialize<AppState>(migrated, _serializerOptions) ?? throw new InvalidDataException("备份为空。");
         if (state.Tasks?.Any(t => t is null) == true || state.Notes?.Any(n => n is null) == true || state.Shortcuts?.Any(s => s is null) == true
             || state.Jobs?.Any(job => job is null) == true || state.Events?.Any(item => item is null) == true || state.Intake?.Any(item => item is null) == true)
             throw new InvalidDataException("备份含有无效项目。");
@@ -294,11 +302,23 @@ public sealed class AppDataStore
 
     public static void Export(AppState state, string path)
     {
-        var options = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new JsonStringEnumConverter() } };
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            using (var stream = File.Create(temporary)) { JsonSerializer.Serialize(stream, state, options); stream.Flush(true); }
+            using (var stream = File.Create(temporary))
+            {
+                JsonSerializer.Serialize(stream, state, _serializerOptions);
+                if (stream.Length > BackupByteLimit)
+                {
+                    stream.SetLength(0);
+                    JsonSerializer.Serialize(stream, state, CompactBackupOptions);
+                    if (stream.Length > BackupByteLimit)
+                        throw new InvalidDataException("当前工作区的完整备份使用紧凑格式后仍超过 20 MB，无法创建可导入的备份。");
+                }
+                stream.Flush(true);
+            }
+            // Both manual exports and rollback files must pass the actual import checks.
+            _ = ReadBackup(temporary);
             File.Move(temporary, path, overwrite: true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
