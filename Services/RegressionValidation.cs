@@ -209,6 +209,33 @@ internal static partial class RegressionValidation
         Check(JsonSerializer.Serialize(store.Load()) == JsonSerializer.Serialize(source), "Import into a new version must persist the entire workspace.");
         var backup = Directory.GetFiles(directory, "before-restore-*.json").Single();
         Check(AppDataStore.ReadBackup(backup).Tasks.Single().Title == "导入前的内容", "Import must preserve the previous workspace as a separate backup.");
+        CheckReminderMediaPreview(directory);
+    }
+
+    private static void CheckReminderMediaPreview(string directory)
+    {
+        var state = new AppState();
+        var preferences = state.Settings.Reminders;
+        Check(AppRuntime.ReminderMediaSummary(preferences) == "", "Built-in reminders need no files.");
+        preferences.SoundSource = Path.Combine(directory, "notify.wav");
+        File.WriteAllBytes(preferences.SoundSource, [1, 2, 3]);
+        preferences.AnimationKind = "custom";
+        preferences.AnimationSource = Path.Combine(directory, "absent.png");
+        var file = Path.Combine(directory, "media-check.json");
+        AppDataStore.Export(state, file);
+        var imported = AppDataStore.ReadBackup(file).Settings.Reminders;
+        var before = JsonSerializer.Serialize(imported);
+        var summary = AppRuntime.ReminderMediaSummary(imported);
+        Check(summary.Contains("notify.wav（本机存在）") && summary.Contains("absent.png（未找到或不可读）")
+            && !summary.Contains(directory), "The preview must distinguish missing and available local files.");
+        File.Delete(preferences.SoundSource);
+        Check(AppRuntime.ReminderMediaSummary(imported).Contains("notify.wav（未找到或不可读）")
+            && JsonSerializer.Serialize(imported) == before, "Media checks must be current and read-only.");
+        imported.SoundSource = "https://example.test/notify.wav?token=private";
+        imported.AnimationSource = @"\\example.test\private\icon.png";
+        var remote = AppRuntime.ReminderMediaSummary(imported);
+        Check(remote.Contains("自行核对") && !remote.Contains("private") && !remote.Contains("example.test"),
+            "External paths must not be probed or disclosed.");
     }
 
     private static void RunExtremeDateChecks(string directory)

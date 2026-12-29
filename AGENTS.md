@@ -11,7 +11,7 @@
 - **面向谁**：作者自己在桌面上用。**本地优先：无需账号、无需联网。**
 - **它解决什么**：待办工具要么太重（要开一整个窗口），要么太轻（放不下重复、子任务、提醒）。这个悬浮在桌面上，随时能记、随时能打勾，同时有完整的日历、重复、提醒、备份能力。
 - **形态**：**WPF，`net10.0-windows`**。另有单文件便携版。
-- **源码版本**：**2.26.0**（`DeskTodoWidget.csproj` + `README.md` 双处维护）。数据格式仍为 5。
+- **源码版本**：**2.26.3**（`DeskTodoWidget.csproj` + `README.md` 双处维护）。数据格式仍为 5。
 
 ### 两个发行形态，数据位置不同
 
@@ -43,8 +43,8 @@
 
 ## 三、使用说明
 
-双击 `启动桌面待办助手.cmd` 启动已发布的最高版本。2.25.0 源码构建后的入口是 `release/native/DeskTodoWidget-2.25.0.exe`。
-便携版构建到 `release/portable/DeskTodoWidget-2.25.0.exe`；已安装 .NET 10 Desktop Runtime 时可构建 `release/native-lite/DeskTodoWidget-2.25.0.exe`。
+双击 `启动桌面待办助手.cmd` 启动已发布的最高版本。源码构建后的入口是 `release/native/DeskTodoWidget-2.26.3.exe`。
+便携版构建到 `release/portable/DeskTodoWidget-2.26.3.exe`；已安装 .NET 10 Desktop Runtime 时可构建 `release/native-lite/DeskTodoWidget-2.26.3.exe`。
 
 ### 日常操作速查
 
@@ -211,6 +211,9 @@ export APPDATA='C:/Users/harold/AppData/Roaming' LOCALAPPDATA='C:/Users/harold/A
 
 | 日期 | 版本 | 一句话 |
 |---|---|---|
+| 2026-12-29 | 2.26.3 | 完整数据导出与导入提示检查提醒素材路径 |
+| 2026-12-25 | 2.26.2 | 快记自选日期与中文半点提醒 |
+| 2026-12-12 | 2.26.1 | 后台保存、提醒、专注计时与工作区查找 |
 | 2026-12-10 | 2.26.0 | 轻量专注计时与单任务耗时、Ctrl+K 命令面板前缀路由与相关度排序、partial 模块解耦与待办行渲染缓存 |
 | 2026-12-09 | 2.25.0 | 快记待整理与字段预览、我的今天和时段排程、下一步子任务、工作区查找、作业自动切换与进件原地修正 |
 | 2026-12-08 | 2.24.0 | 独立仓整理、工作模式切换、可配置全局快捷键、快记 `#项目`/`!优先级`、多步撤销栈、后台落盘与外观脏检查、单文件压缩与 `zh-Hans` 体积瘦身 |
