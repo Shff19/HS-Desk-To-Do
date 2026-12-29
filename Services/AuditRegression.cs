@@ -12,6 +12,7 @@ internal static class AuditRegression
     {
         var failures = new List<string>();
         try { CheckImport(directory); } catch (Exception ex) { failures.Add("Import: " + ex); }
+        try { CheckBackupSize(directory); } catch (Exception ex) { failures.Add("Backup size: " + ex); }
         try { CheckTheme(directory); } catch (Exception ex) { failures.Add("Theme: " + ex); }
         if (failures.Count > 0) throw new InvalidOperationException(string.Join("\n", failures));
     }
@@ -69,6 +70,57 @@ internal static class AuditRegression
             "Restore must preserve the original workspace backup.");
         Check(AppDataStore.ReadBackup(current + ".previous.json").Tasks.Single().Title == "Synthetic current workspace",
             "Refreshing the UI after restore must not rotate the previous file a second time.");
+    }
+
+    private static void CheckBackupSize(string directory)
+    {
+        const int limit = 20 * 1024 * 1024;
+        var folder = Directory.CreateDirectory(Path.Combine(directory, "backup-size")).FullName;
+        var store = new AppDataStore(Path.Combine(folder, "current.json"));
+        using var runtime = new AppRuntime(store, listenForActivation: false);
+        var state = runtime.State;
+        var notes = new string('备', 1800);
+        for (int i = 0; i < 2000; i++)
+            state.Tasks.Add(new TodoTask { Title = $"事项{i}", Notes = notes });
+        state.QuickDraft.Title = "草稿 <>&\"\\";
+        var original = store.SerializeSnapshot(state);
+        Check(original.Length > limit, "Fixture must exceed the original export limit.");
+        var target = Path.Combine(folder, "export.json");
+        AppDataStore.Export(state, target);
+        Check(new FileInfo(target).Length <= limit &&
+            original.SequenceEqual(store.SerializeSnapshot(AppDataStore.ReadBackup(target))),
+            "Compact export must round-trip the complete normalized workspace.");
+
+        var small = Path.Combine(folder, "small.json");
+        var empty = new AppState();
+        var ordinary = store.SerializeSnapshot(empty);
+        AppDataStore.Export(empty, small);
+        Check(ordinary.SequenceEqual(File.ReadAllBytes(small)), "Small export format changed.");
+        runtime.RestoreWorkspace(AppDataStore.ReadBackup(small));
+        var rollback = Directory.GetFiles(folder, "before-restore-*.json").Single();
+        Check(original.SequenceEqual(store.SerializeSnapshot(AppDataStore.ReadBackup(rollback))),
+            "Large pre-restore backup must be recoverable.");
+
+        void ExpectRejected(AppState invalid, string reason)
+        {
+            try { AppDataStore.Export(invalid, small); throw new InvalidOperationException("Invalid export succeeded."); }
+            catch (InvalidDataException ex) { Check(ex.Message.Contains(reason), ex.Message); }
+            Check(ordinary.SequenceEqual(File.ReadAllBytes(small)) && !Directory.EnumerateFiles(folder, "*.tmp").Any(),
+                "Failed export replaced the existing file or leaked temporary data.");
+        }
+        state.Tasks[1].Id = state.Tasks[0].Id;
+        ExpectRejected(state, "重复");
+        var current = runtime.State;
+        current.Tasks.Add(new TodoTask { Title = "超限", Notes = new string('a', limit) });
+        var before = store.SerializeSnapshot(current);
+        ExpectRejected(current, "20 MB");
+        var notices = new List<string>();
+        Check(!runtime.ImportWorkspace(small, _ => true, (message, title) => notices.Add(title + message))
+            && notices.Single().StartsWith("导入失败") && notices.Single().Contains("20 MB")
+            && ReferenceEquals(runtime.State, current) && before.SequenceEqual(File.ReadAllBytes(store.DataFilePath))
+            && Directory.GetFiles(folder, "before-restore-*.json").Single() == rollback
+            && !Directory.EnumerateFiles(folder, "*.tmp").Any(),
+            "An unusable rollback must stop restore before workspace replacement.");
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
