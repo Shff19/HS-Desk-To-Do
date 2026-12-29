@@ -450,7 +450,7 @@
                     </Grid>
                     <Grid Margin="0,9,0,0">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBox x:Name="QuickTitleBox" Style="{StaticResource GlassTextBox}" PreviewKeyDown="QuickTitleBox_KeyDown" AutomationProperties.Name="快记标题" ToolTip="可写「周五 例会 #设计 !高」「下周一 评审」「3月5日 下午3点 发版」" />
+                        <TextBox x:Name="QuickTitleBox" Style="{StaticResource GlassTextBox}" PreviewKeyDown="QuickTitleBox_KeyDown" AutomationProperties.Name="快记标题" ToolTip="可写「周五 例会 #设计 !高」「3月5日 下午3点半 发版」，也可先选日期再写「14:30 评审」" />
                         <Button Grid.Column="2" Style="{StaticResource PanelButton}" Background="#C33CC5B8" Foreground="{DynamicResource WidgetDarkTextBrush}" FontWeight="SemiBold" Click="SaveQuickTask_Click">保存</Button>
                     </Grid>
                     <TextBlock x:Name="QuickPreviewTitle" Text="只写标题将放入个人待整理，无截止日。" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" Margin="0,6,0,0" />

@@ -24,6 +24,7 @@ internal static partial class RegressionValidation
         Check(application.Windows.Count == 0, "Run regression validation before creating normal application windows.");
         RunReminderChecks(directory);
         RunModelChecks(directory);
+        RunQuickCaptureClockChecks(directory);
         WorkspaceRegression.Run(directory);
         RunPersistenceChecks(directory);
         RunBackgroundSaveChecks(directory);
