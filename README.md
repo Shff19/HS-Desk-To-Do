@@ -4,13 +4,17 @@ Windows 10/11 x64、本地优先的桌面悬浮待办。默认只显示紧凑待
 
 ## 启动
 
-双击 `启动桌面待办助手.cmd`。当前源码版本为 **2.26.2**，构建后的原生入口为 `release/native/DeskTodoWidget-2.26.2.exe`。原生包采用单文件压缩发布（自带 .NET 10 运行时）；启动器会识别已发布的最高版本，也兼容旧版入口。
+双击 `启动桌面待办助手.cmd`。当前源码版本为 **2.26.3**，构建后的原生入口为 `release/native/DeskTodoWidget-2.26.3.exe`。原生包采用单文件压缩发布（自带 .NET 10 运行时）；启动器会识别已发布的最高版本，也兼容旧版入口。
 
-便携版构建到 `release/portable/DeskTodoWidget-2.26.2.exe`，可直接复制到其他 Windows x64 电脑，将个人数据存到 EXE 旁的 `Data` 目录。若本机已安装 .NET 10 Desktop Runtime，还可通过 `.\build-native.ps1 -FrameworkDependent` 构建轻量单文件版（输出至 `release/native-lite/`）。分享时只分享程序和说明，不要包含自己的 Data。
+便携版构建到 `release/portable/DeskTodoWidget-2.26.3.exe`，可直接复制到其他 Windows x64 电脑，将个人数据存到 EXE 旁的 `Data` 目录。若本机已安装 .NET 10 Desktop Runtime，还可通过 `.\build-native.ps1 -FrameworkDependent` 构建轻量单文件版（输出至 `release/native-lite/`）。分享时只分享程序和说明，不要包含自己的 Data。
 
 ## 工作区查找（源码更新）
 
 按 `Ctrl+K`，输入关键词后用方向键选择、回车打开、`Esc` 退出。无结果时点“清除搜索”返回完整列表。长标题可悬停查看全文。
+
+## 2.26.3 检查与修复（2026-12-29）
+
+导出完整数据后、确认导入前可查看自定义提醒声音和动画的文件名及本机可用状态。JSON 只记录路径。若提示“未找到或不可读”，可取消导入并先复制素材，也可导入后重新选择文件。网络链接和共享路径仅提示自行核对，预览不会尝试播放或下载。系统提示音和内置动画无需复制。
 
 ## 2.26.2 检查与修复（2026-12-25）
 

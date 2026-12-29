@@ -40,7 +40,7 @@ public sealed partial class AppRuntime
             var jobNote = State.Jobs.Count > 0 || State.Intake.Count > 0
                 ? $"、{State.Jobs.Count} 张作业单（{State.Events.Count} 条事件）"
                 : "";
-            ThemedMessageBox.Show(owner, $"已导出全部数据：{State.Tasks.Count} 项事项{jobNote}、{State.Notes.Count} 张便签、{State.Shortcuts.Count} 个快捷入口，以及设置、历史、提醒和草稿。\n在新版的“设置 → 事项与数据 → 导入完整数据”中选择此文件即可。\n\n外部快捷目标、图标和提醒媒体保留原路径。", "完整数据导出成功");
+            ThemedMessageBox.Show(owner, $"已导出全部数据：{State.Tasks.Count} 项事项{jobNote}、{State.Notes.Count} 张便签、{State.Shortcuts.Count} 个快捷入口，以及设置、历史、提醒和草稿。\n在新版的“设置 → 事项与数据 → 导入完整数据”中选择此文件即可。\n\n外部快捷目标、图标和提醒媒体保留原路径。{ReminderMediaSummary(State.Settings.Reminders)}", "完整数据导出成功");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ThemedMessageBox.Show(owner, ex.Message, "导出失败"); }
     }
@@ -55,9 +55,42 @@ public sealed partial class AppRuntime
                 var jobNote = imported.Jobs.Count > 0 || imported.Intake.Count > 0
                     ? $"、{imported.Jobs.Count} 张作业单（{imported.Events.Count} 条事件）"
                     : "";
-                return ThemedMessageBox.Show(owner, $"导入 {imported.Tasks.Count} 项事项{jobNote}、{imported.Notes.Count} 张便签、{imported.Shortcuts.Count} 个快捷入口，以及设置、历史、提醒和草稿？\n\n导入将替换当前数据，而非合并。当前数据会自动另存为导入前备份。", "确认导入完整数据", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+                return ThemedMessageBox.Show(owner, $"导入 {imported.Tasks.Count} 项事项{jobNote}、{imported.Notes.Count} 张便签、{imported.Shortcuts.Count} 个快捷入口，以及设置、历史、提醒和草稿？{ReminderMediaSummary(imported.Settings.Reminders)}\n\n导入将替换当前数据，而非合并。当前数据会自动另存为导入前备份。", "确认导入完整数据", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
             },
             (message, title) => ThemedMessageBox.Show(owner, message, title));
+    }
+
+    internal static string ReminderMediaSummary(Models.ReminderPreferences reminders)
+    {
+        var items = new List<string>();
+        if (!reminders.SoundSource.StartsWith("system:", StringComparison.OrdinalIgnoreCase))
+            items.Add("声音：" + Describe(reminders.SoundSource));
+        if (reminders.AnimationKind == "custom")
+            items.Add("动画：" + Describe(reminders.AnimationSource));
+        return items.Count == 0 ? "" : "\n\n提醒素材（备份只含路径，换机请另行复制）\n" + string.Join("\n", items);
+
+        static string Describe(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return "未指定文件";
+            // Imported paths may refer to another machine. Do not resolve URLs,
+            // network drives, UNC paths or device names as part of the preview.
+            if (!Path.IsPathFullyQualified(path) || Path.GetPathRoot(path)?.Length != 3 ||
+                !char.IsAsciiLetter(path[0]) || path[1] != ':' || path.AsSpan(2).IndexOfAny(':', '?', '#') >= 0)
+                return "外部路径，请自行核对";
+            try
+            {
+                if (new DriveInfo(path[..3]).DriveType != DriveType.Fixed)
+                    return "非本地固定磁盘，请自行核对";
+                var name = Path.GetFileName(path);
+                if (name.Length == 0 || name.Any(char.IsControl)) return "路径无效，请重新选择";
+                if (name.Length > 42) name = name[..18] + "…" + name[^20..];
+                return name + (File.Exists(path) ? "（本机存在）" : "（未找到或不可读）");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return "无法检查，请自行核对";
+            }
+        }
     }
 
     // The UI and isolated regressions share validation, confirmation and restore ordering.
