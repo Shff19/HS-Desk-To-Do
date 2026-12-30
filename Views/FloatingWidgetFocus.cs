@@ -33,14 +33,31 @@ public partial class FloatingWidgetWindow
         if (!_runtime.IsFocusActive || _runtime.FocusedTask is not { } task)
         {
             FocusBar.Visibility = Visibility.Collapsed;
+            FocusCompleteButton.ContextMenu = null;
             return;
         }
 
         FocusBar.Visibility = Visibility.Visible;
         var running = _runtime.IsFocusRunning;
         FocusIndicator.Fill = running ? FocusRunningBrush : FocusPausedBrush;
-        FocusTitleButton.Content = task.Title;
-        FocusTitleButton.ToolTip = $"正在专注：{task.Title}（点击打开详情）";
+        var next = task.NextStep;
+        FocusTitleButton.Content = next?.Title ?? task.Title;
+        FocusTitleButton.ToolTip = next is null ? $"正在专注：{task.Title}（点击打开详情）" : $"{task.Title} · 下一步：{next.Title}";
+        var label = next is null ? "保存耗时并完成当前待办" : $"完成下一步：{next.Title}（右键完成整个待办）";
+        FocusCompleteButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(FocusCompleteButton, label);
+        if (next is null) FocusCompleteButton.ContextMenu = null;
+        else if (FocusCompleteButton.ContextMenu?.Tag != task)
+        {
+            var menu = new ContextMenu { Tag = task };
+            var item = new MenuItem { Header = "完成整个待办" };
+            item.Click += (_, _) =>
+            {
+                if (_runtime.FocusedTask == task) _runtime.ToggleTaskCompleted(task, true);
+            };
+            menu.Items.Add(item);
+            FocusCompleteButton.ContextMenu = menu;
+        }
         var clock = FocusDuration.FormatClock(_runtime.FocusDisplaySeconds);
         FocusClockButton.Content = _runtime.FocusIsCountdown ? clock : "+" + clock;
         var liveTotal = _runtime.GetLiveTrackedSeconds(task);

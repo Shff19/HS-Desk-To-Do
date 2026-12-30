@@ -73,6 +73,7 @@ public sealed class AppState
     {
         if (SchemaVersion > JobSchema.Current) throw new InvalidDataException(JobSchema.FutureMessage);
         Personal ??= new();
+        Personal.TaskTemplates ??= [];
         Jobs ??= [];
         Events ??= [];
         Intake ??= [];
@@ -92,6 +93,8 @@ public sealed class AppState
         QuickDraft ??= new(); InlineDrafts ??= [];
         QuickDraft.Title ??= ""; QuickDraft.Project ??= ""; QuickDraft.DateText ??= "";
         QuickDraft.SourceTarget ??= "";
+        if (!Enum.IsDefined(QuickDraft.Plan)) QuickDraft.Plan = QuickPlan.None;
+        if (QuickDraft.PriorityOverride is { } priority && !Enum.IsDefined(priority)) QuickDraft.PriorityOverride = null;
         if (QuickDraft.RelativeDays is not (null or 0 or 1)) QuickDraft.RelativeDays = null;
         foreach (var id in InlineDrafts.Keys.Where(id => !taskIds.Contains(id) || InlineDrafts[id] is null).ToArray()) InlineDrafts.Remove(id);
         foreach (var draft in InlineDrafts.Values)
@@ -111,6 +114,11 @@ public sealed class AppState
         // after that, so repeated save/import normalization is idempotent.
         var activeTaskIds = Tasks.Where(t => !t.IsDeleted && !t.IsCompleted).Select(t => t.Id).ToHashSet();
         ReminderInbox = ReminderInbox.Where(activeTaskIds.Contains).Distinct().ToList();
+        Personal.PendingAlerts ??= [];
+        var pending = ReminderInbox.ToHashSet();
+        foreach (var (id, alert) in Personal.PendingAlerts.ToArray())
+            if (!pending.Contains(id) || alert is null) Personal.PendingAlerts.Remove(id);
+        Personal.DailyFocusSeconds = Math.Max(0, Personal.DailyFocusSeconds);
 
         foreach (var shortcut in Shortcuts)
         {
@@ -248,6 +256,13 @@ public sealed class WidgetSettings : ObservableObject
         set => SetField(ref _widgetSummaryVisible, value);
     }
 
+    private int _daySuggestionLimit = 3;
+    public int DaySuggestionLimit
+    {
+        get => _daySuggestionLimit;
+        set => _daySuggestionLimit = value is >= 3 and <= 5 ? value : 3;
+    }
+
     public string WidgetView
     {
         get => _widgetView;
@@ -284,4 +299,12 @@ public sealed class WidgetSettings : ObservableObject
 
     public List<Guid> FavoriteShortcutIds { get; set; } = [];
     public bool ShortcutsInitialized { get; set; }
+    public bool ClipboardCaptureEnabled { get; set; }
+    public bool NoteHotkeyEnabled { get; set; }
+    private int _shortcutIconSize = 24;
+    public int ShortcutIconSize
+    {
+        get => _shortcutIconSize;
+        set => _shortcutIconSize = value is 20 or 24 or 28 or 32 ? value : 24;
+    }
 }

@@ -1,0 +1,79 @@
+<Window x:Class="DeskTodoWidget.Views.TaskTemplatesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="个人任务模板" Width="520" Height="700" MinWidth="420" MinHeight="390"
+        Foreground="{DynamicResource TextBrush}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Window.Resources>
+        <Style x:Key="Caption" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Margin" Value="0,6,0,3" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="18,12,18,16">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <Button x:Name="NewButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Click="New_Click" Margin="8,0,0,0">＋ 新建</Button>
+            <Grid>
+                <ComboBox x:Name="Templates" DisplayMemberPath="Name" SelectionChanged="Templates_Changed" AutomationProperties.Name="选择模板"/>
+                <TextBlock x:Name="Placeholder" Margin="12,0,34,0" IsHitTestVisible="False" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}">新模板</TextBlock>
+            </Grid>
+        </DockPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+            <TextBlock x:Name="StatusText" Margin="0,8" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" AutomationProperties.LiveSetting="Polite" />
+            <WrapPanel>
+                <Button x:Name="SaveButton" Click="Save_Click" Margin="0,0,6,0" Style="{StaticResource GhostButton}">保存模板</Button>
+                <Button x:Name="DeleteButton" Click="Delete_Click" Margin="0,0,12,0" Style="{StaticResource GhostButton}">删除</Button>
+                <CheckBox x:Name="PlanToday" VerticalAlignment="Center" Margin="0,0,10,0">今天做</CheckBox>
+                <Button x:Name="CreateButton" Click="Create_Click">创建待办</Button>
+            </WrapPanel>
+        </StackPanel>
+        <Border Style="{StaticResource GlassCardStrong}" Padding="14,2,6,12">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="Form" Margin="0,0,8,0">
+                    <TextBlock Style="{StaticResource Caption}">模板名称（留空使用标题）</TextBlock>
+                    <TextBox x:Name="NameBox" AutomationProperties.Name="模板名称"/>
+                    <TextBlock Style="{StaticResource Caption}">待办标题 *</TextBlock>
+                    <TextBox x:Name="TitleBox" AutomationProperties.Name="待办标题"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="96"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Caption}">项目</TextBlock>
+                            <TextBox x:Name="ProjectBox" AutomationProperties.Name="项目"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Caption}">类别</TextBlock>
+                            <TextBox x:Name="CategoryBox" AutomationProperties.Name="类别"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Style="{StaticResource Caption}">优先级</TextBlock>
+                            <ComboBox x:Name="PriorityBox" AutomationProperties.Name="优先级">
+                                <ComboBoxItem>低</ComboBoxItem><ComboBoxItem>普通</ComboBoxItem>
+                                <ComboBoxItem>高</ComboBoxItem><ComboBoxItem>紧急</ComboBoxItem>
+                            </ComboBox>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Caption}">子任务（每行一条，最多 99 条）</TextBlock>
+                    <TextBox x:Name="StepsBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="78" AutomationProperties.Name="子任务"/>
+                    <TextBlock Style="{StaticResource Caption}">备注</TextBlock>
+                    <TextBox x:Name="NotesBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="54" AutomationProperties.Name="备注"/>
+                    <TextBlock Margin="0,14,0,0" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap">从创建当天起算，0 表示当天，留空表示不设置。</TextBlock>
+                    <UniformGrid Columns="3">
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Caption}">截止（天后）</TextBlock>
+                            <TextBox x:Name="DueDaysBox" AutomationProperties.Name="几天后截止"/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Caption}">提醒（天后）</TextBlock>
+                            <TextBox x:Name="ReminderDaysBox" AutomationProperties.Name="几天后提醒"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Caption}">时间 HH:mm</TextBlock>
+                            <TextBox x:Name="TimeBox" AutomationProperties.Name="提醒时间"/>
+                        </StackPanel>
+                    </UniformGrid>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </DockPanel>
+</Window>

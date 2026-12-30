@@ -196,7 +196,14 @@ public partial class App : System.Windows.Application
                     "capture-inbox-preview", "personal-day-planning", "work-time-blocks", "workspace-quick-find", "job-intake-correction", "focus-session", "command-palette",
                     "verified-backup-size", "background-save-ordering", "delayed-focus-actions", "deferred-workbench-refresh",
                     "coalesced-note-save", "early-reminder-snooze", "task-row-reconciliation", "live-reminder-inbox", "dark-reminder-contrast",
-                    "exit-retry", "job-card-reuse", "quick-capture-clock" },
+                    "exit-retry", "job-card-reuse", "quick-capture-clock", "quick-plan-buttons", "clipboard-batch-drafts",
+                    "batch-save-retry", "compact-flyouts", "shortcut-group-drag",
+                    "today-work", "day-recommendations", "plan-pin-drag", "focus-next-step", "personal-task-templates", "template-backup-recovery",
+                    "note-hotkey", "note-section-editor", "note-copy-autosave", "note-collapse-layout", "note-appearance", "note-backup-recovery",
+                    "priority-reminders", "quiet-inbox", "resume-delivery", "feedback-follow-up", "daily-briefings",
+                    "wrap-up-planning", "daily-focus-time", "reminder-workflow-ui",
+                    "compact-task-text", "deferred-filter-history", "bounded-day-lists", "calendar-grid-reuse",
+                    "mixed-dpi-work-areas", "legacy-workspace-replacement" },
                 error
             }, new JsonSerializerOptions { WriteIndented = true }));
         }

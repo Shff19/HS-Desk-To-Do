@@ -41,6 +41,24 @@ public partial class FloatingWidgetWindow
     {
         _draftTimer.Stop(); _editingTaskId = null; _inlineTaskEditor = null; _quickOpen = false;
         _taskRows.Clear();
+        ClearCalendar();
+        _calendarDate = DateTime.Today;
+        _selectedCalendarDay = null;
+        _calendarVisibleLimit = 50;
+        _listVisibleLimit = 12;
+        _dayCandidate = _scheduleTaskId = null;
+        _suggestionsOpen = null;
+        _deadlinesOpen = _scheduleOpen = _idleIntakeOpen = _personalOpen = _inWindowJobsOpen = false;
+        _widgetSearch = "";
+        _isInitializing = true;
+        try
+        {
+            WidgetSearchBox.Clear();
+            WidgetSearchPanel.Visibility = Visibility.Collapsed;
+            FilterExpander.IsExpanded = false;
+            ProjectBox.ItemsSource = null;
+        }
+        finally { _isInitializing = false; }
         _returnCaptureFocus = null;
         _restoringDraft = true; QuickTitleBox.Clear(); QuickProjectBox.Clear(); QuickSourceBox.Clear(); _restoringDraft = false;
     }
@@ -81,7 +99,7 @@ public partial class FloatingWidgetWindow
     {
         if(e.Data.GetData(System.Windows.DataFormats.FileDrop) is not string[] paths || paths.Length==0)return;
         e.Handled=true;
-        if (IsIntakeDrop(e)) { _runtime.IngestJobPaths(paths); return; }
+        if (sender != ShortcutsPanel && !ShortcutsPanel.IsMouseOver && IsIntakeDrop(e)) { _runtime.IngestJobPaths(paths); return; }
         if(paths.Length!=1){ThemedMessageBox.Show(this,"请每次拖入一个桌面图标。","添加快捷启动");return;}
         var editor=new ShortcutEditorWindow(null){Owner=this};editor.ImportShortcutPath(paths[0]);
 if(editor.ShowDialog()==true && editor.Result is not null){_runtime.State.Shortcuts.Add(editor.Result);_runtime.PinShortcut(editor.Result);_runtime.Announce("已添加快捷启动："+editor.Result.Name);}
@@ -93,10 +111,19 @@ if(editor.ShowDialog()==true && editor.Result is not null){_runtime.State.Shortc
     {
         _draftTimer.Tick += (_,_) => { _draftTimer.Stop(); _runtime.PersistState(); };
         RestoreQuickDraft();
-        QuickTitleBox.TextChanged += (_,_) => SaveQuickDraft();
+        QuickTitleBox.TextChanged += QuickTextChanged;
+        DataObject.AddPastingHandler(QuickTitleBox, (_, e) =>
+        {
+            if (e.DataObject.GetData(DataFormats.UnicodeText) is string text &&
+                text.Length > QuickCaptureBatch.MaxTextLength - (QuickTitleBox.Text.Length - QuickTitleBox.SelectionLength))
+            {
+                e.CancelCommand();
+                QuickError("文字过长，请分批粘贴（每批最多 65,536 个字符）。");
+            }
+        });
         QuickProjectBox.TextChanged += (_,_) => SaveQuickDraft();
         QuickSourceBox.TextChanged += (_,_) => SaveQuickDraft();
-        IsVisibleChanged += (_, _) => { if (!IsVisible) _returnCaptureFocus = null; };
+        InitializeFlyouts();
         Closed += (_,_) => CapturePendingChanges();
         Loaded += (_,_) => UpdateAvailableSpace();
         SizeChanged += (_,_) => UpdateAvailableSpace();
@@ -108,6 +135,12 @@ if(editor.ShowDialog()==true && editor.Result is not null){_runtime.State.Shortc
         QuickTitleBox.Text = draft.Title; QuickProjectBox.Text = draft.Project;
         QuickSourceBox.Text = draft.SourceTarget ?? "";
         QuickSourceExpander.IsExpanded = QuickSourceBox.Text.Length > 0;
+        QuickDetails.IsExpanded = draft.Custom || draft.RelativeDays.HasValue || QuickSourceExpander.IsExpanded || draft.Project.Length > 0;
+        _quickPlan = draft.Plan;
+        _priorityOverride = draft.PriorityOverride;
+        _batch = draft.Batch;
+        _excludedLines.Clear();
+        if (IsBatch && draft.ExcludedLines is { } skipped) _excludedLines.UnionWith(skipped);
         _literalFields = draft.LiteralFields;
         _quickDueDays = draft.RelativeDays;
         if (_quickDueDays == 0 && !draft.Custom && string.IsNullOrEmpty(draft.Title) && string.IsNullOrEmpty(draft.Project))
@@ -120,13 +153,15 @@ if(editor.ShowDialog()==true && editor.Result is not null){_runtime.State.Shortc
         _restoringDraft = false;
         RefreshQuickPreview();
     }
-    private void SaveQuickDraft()
+    private void SaveQuickDraft(bool updatePreview = true)
     {
         if (_restoringDraft || _isInitializing) return;
         _runtime.State.QuickDraft = new() { Title = QuickTitleBox.Text, Project = QuickProjectBox.Text, RelativeDays = _quickDueDays,
             Custom = _quickCustomDue, Date = _quickDueDate, DateText = QuickDueDatePicker.Text, InvalidDate = _quickDateInvalid,
-            LiteralFields = _literalFields, SourceTarget = QuickSourceBox.Text };
-        RefreshQuickPreview();
+            LiteralFields = _literalFields, SourceTarget = QuickSourceBox.Text, Plan = _quickPlan,
+            PriorityOverride = _priorityOverride, Batch = _batch, ExcludedLines = _excludedLines.Count > 0 ? _excludedLines.ToArray() : null };
+        if (!_quickDateInvalid) QuickDateError.Visibility = Visibility.Collapsed;
+        if (updatePreview) RefreshQuickPreview();
         _draftTimer.Stop(); _draftTimer.Start();
     }
     private static IEnumerable<DependencyObject> LogicalDescendants(DependencyObject root)
@@ -201,12 +236,15 @@ if(editor.ShowDialog()==true && editor.Result is not null){_runtime.State.Shortc
         NoticeView.Visibility = _runtime.NoticeTaskId.HasValue ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private static readonly SolidColorBrush ReadableCalendarBrush = CreateFrozenBrush(205, 236, 233);
+
     private void RefreshUsability()
     {
         ToolbarReadable.IsChecked=_runtime.State.Settings.KeepToolbarReadable;
         ToolbarActions.SetResourceReference(TextBlock.ForegroundProperty,"TextBrush");
         var menu=((SolidColorBrush)Application.Current.Resources["TextBrush"]).Color;
-        if (_runtime.State.Settings.KeepToolbarReadable && TypographySettings.Contrast(menu,Color.FromRgb(244,247,251))<4.5) menu=Color.FromRgb(36,52,75);
+        if (_runtime.State.Settings.KeepToolbarReadable && TypographySettings.Contrast(menu, ReadableCalendarBrush.Color) < 4.5)
+            menu = Color.FromRgb(36, 52, 75);
         var toolbarColor=_runtime.State.Settings.KeepToolbarReadable ? menu : WithOpacity(menu,_runtime.State.Settings.TextOpacityPercent);
         ToolbarActions.Resources["TextBrush"]=new SolidColorBrush(toolbarColor);
         ToolbarActions.Background=_runtime.State.Settings.KeepToolbarReadable ? new SolidColorBrush(Color.FromArgb(245,244,247,251)) : Brushes.Transparent;
@@ -217,10 +255,12 @@ if(editor.ShowDialog()==true && editor.Result is not null){_runtime.State.Shortc
         DraftHint.Text=_runtime.State.InlineDrafts.Count>0 ? $"{_runtime.State.InlineDrafts.Count} 项编辑草稿已保留，点开原事项继续" : "";
         DraftHint.Visibility=string.IsNullOrEmpty(DraftHint.Text)?Visibility.Collapsed:Visibility.Visible;
         ResumeDraftButton.Visibility=DraftHint.Visibility;
-        var projectLabel = (ProjectBox.SelectedItem as ComboBoxItem)?.Content?.ToString();
-        var projectText = string.IsNullOrWhiteSpace(projectLabel) || projectLabel == "全部项目" ? "" : " · " + projectLabel;
-        var sortLabel = IsMyDay ? "手选顺序" : (SortBox.SelectedItem as ComboBoxItem)?.Content;
-        FilterExpander.Header=$"筛选：{(ViewBox.SelectedItem as ComboBoxItem)?.Content}{projectText} · 排序：{sortLabel}";
+        var projectLabel = _runtime.State.Settings.WidgetProjectFilter;
+        var projectText = string.IsNullOrWhiteSpace(projectLabel) ? "" : " · " + projectLabel;
+        var sortLabel = IsMyDay ? "计划优先" : (SortBox.SelectedItem as ComboBoxItem)?.Content;
+        FilterLabel.Text = IsMyDay ? $"筛选与排序{projectText} · {sortLabel}"
+            : $"筛选：{(ViewBox.SelectedItem as ComboBoxItem)?.Content}{projectText} · {sortLabel}";
+        FilterLabel.ToolTip = FilterLabel.Text;
         UpdateAvailableSpace();
     }
     private bool _updatingSpace;
@@ -258,13 +298,16 @@ if(editor.ShowDialog()==true && editor.Result is not null){_runtime.State.Shortc
         _updatingSpace=true;
         try {
             var area=DesktopLayout.WorkAreaForWindow(this);
+            if (_settingsLayoutOpen) MinWidth = Math.Max(_settingsOriginalMinWidth, Math.Min(720, area.Width - 16));
+            MaxWidth = Math.Max(MinWidth, area.Width);
             MaxHeight=Math.Max(260,area.Height-16);
             var available = SizeToContent == SizeToContent.Manual ? Math.Min(Height, MaxHeight) : MaxHeight;
             ContentLayer.MaxHeight=double.PositiveInfinity;
             var bodyHeight = Math.Max(120, available - ToolbarHeader.ActualHeight - 46);
             SettingsScroll.MaxHeight=Math.Max(60, bodyHeight - 116);
-            QuickScroll.MaxHeight=Math.Max(80,Math.Min(420,available*0.40));
-            TaskListScroll.MaxHeight=Math.Max(60,bodyHeight-(_quickOpen?Math.Min(QuickPanel.ActualHeight,QuickScroll.MaxHeight+25):0)-(_shortcutsOpen?ShortcutsPanel.ActualHeight:0));
+            QuickScroll.MaxHeight = Math.Clamp(area.Height - 80, 120, 520);
+            ShortcutGroupsScroll.MaxHeight = Math.Clamp(area.Height - 160, 100, 420);
+            TaskListScroll.MaxHeight=Math.Max(60,bodyHeight);
         } finally { _updatingSpace=false; }
     }
     private void Group_Expanded(object sender,RoutedEventArgs e)=>Dispatcher.BeginInvoke(UpdateAvailableSpace,DispatcherPriority.Loaded);

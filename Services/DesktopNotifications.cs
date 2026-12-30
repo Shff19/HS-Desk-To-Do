@@ -32,7 +32,20 @@ internal static class DesktopNotifications
         handler(pending);
     }
 
-    public static bool TryShow(IReadOnlyList<(string Title, Guid Id)> tasks)
+    internal static ToastContentBuilder BuildToast(string title, Guid id, Guid token, bool silent)
+    {
+        var toast = new ToastContentBuilder();
+        if (silent) toast.AddAudio(new ToastAudio { Silent = true });
+        toast.AddArgument("event", token.ToString("D"))
+            .AddArgument("id", id.ToString("D"))
+            .AddText("待办提醒")
+            .AddText(title.Length > 120 ? title[..120] : title);
+        foreach (var (label, action) in new[] { ("完成", "complete"), ("1 小时后", "hour"), ("明天早上", "morning") })
+            toast.AddButton(new ToastButton().SetContent(label).AddArgument("action", action));
+        return toast;
+    }
+
+    public static bool TryShow(IReadOnlyList<(string Title, Guid Id, Guid Token)> tasks, bool silent)
     {
         if (tasks.Count == 0)
         {
@@ -41,38 +54,11 @@ internal static class DesktopNotifications
 
         try
         {
-            var shown = 0;
-            foreach (var task in tasks)
+            foreach (var task in tasks.Take(3))
             {
-                if (shown == 3)
-                {
-                    break;
-                }
-
-                var title = task.Title.Length > 120 ? task.Title[..120] : task.Title;
-                var id = task.Id.ToString("D");
-                new ToastContentBuilder()
-                    .AddArgument("action", "open")
-                    .AddArgument("id", id)
-                    .AddText("待办提醒")
-                    .AddText(title)
-                    .AddButton(new ToastButton()
-                        .SetContent("完成")
-                        .AddArgument("action", "complete")
-                        .AddArgument("id", id))
-                    .AddButton(new ToastButton()
-                        .SetContent("1 小时后")
-                        .AddArgument("action", "hour")
-                        .AddArgument("id", id))
-                    .AddButton(new ToastButton()
-                        .SetContent("明天早上")
-                        .AddArgument("action", "morning")
-                        .AddArgument("id", id))
-                    .Show();
-                shown++;
+                BuildToast(task.Title, task.Id, task.Token, silent).Show();
             }
-
-            return shown > 0;
+            return true;
         }
         catch (Exception exception) when (exception is InvalidOperationException or COMException or EntryPointNotFoundException or FileNotFoundException or TypeLoadException or PlatformNotSupportedException)
         {

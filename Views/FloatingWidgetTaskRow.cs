@@ -16,7 +16,7 @@ public partial class FloatingWidgetWindow
     private readonly record struct RowStyle(DateTime Day, string Family, double Size, bool Bold, bool Italic, bool Dark);
     private readonly record struct RowState(RowStyle Style, string Title, string Project, string Category,
         DateTime? Due, TodoStatus Status, TodoPriority Priority, int Progress, int Current, int Total,
-        string? NextStep, int Tracked, bool Planned, bool NeedsTriage, bool Highlighted, bool Focused, bool Running);
+        string? NextStep, int Tracked, DayPlan? Plan, string? DayLabel, string? FollowLabel, bool NeedsTriage, bool Highlighted, bool Focused, bool Running);
     private Dictionary<TodoTask, (RowState State, Border Row)> _taskRows = [];
     private TextBlock? _completedHeader;
 
@@ -24,6 +24,7 @@ public partial class FloatingWidgetWindow
     {
         var settings = _runtime.State.Settings;
         var now = DateTime.Now;
+        var pending = _runtime.State.ReminderInbox.ToHashSet();
         var style = new RowStyle(now.Date, settings.TaskFontFamily, settings.TaskFontSize, settings.TaskBold,
             settings.TaskItalic, WidgetThemeCatalog.GetTheme(settings.WidgetTheme).Dark);
         var rows = new Dictionary<TodoTask, (RowState, Border)>(visible.Count + completed.Count);
@@ -33,7 +34,9 @@ public partial class FloatingWidgetWindow
             var focused = _runtime.FocusedTaskId == task.Id;
             var state = new RowState(style, task.Title, task.Project, task.Category, task.DueDate, task.Status,
                 task.Priority, task.Progress, task.StepCurrent, task.StepTotal, task.NextStep?.Title, task.TrackedSeconds,
-                task.Plan is not null, task.NeedsTriage, settings.Reminders.Highlight && ReminderSchedule.IsDue(task, settings.Reminders, now),
+                task.Plan, IsMyDay && !task.IsCompleted ? DayLabel(task, now.Date) : null,
+                !task.IsCompleted && task.FollowUp is { } follow ? $"{(follow.At <= now ? "待跟进" : "等待反馈")} {follow.At:M/d HH:mm}" : null,
+                task.NeedsTriage, ReminderSchedule.Highlighted(task, settings.Reminders, now, pending.Contains(task.Id)),
                 focused, focused && _runtime.IsFocusRunning);
             var row = _taskRows.TryGetValue(task, out var previous) && previous.State == state
                 ? previous.Row : CreateTaskRow(task, state);
@@ -96,7 +99,7 @@ public partial class FloatingWidgetWindow
         {
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(7, 8, 7, 8),
+            Padding = new Thickness(5, 6, 5, 6),
             Margin = new Thickness(0, 3, 0, 3),
             Cursor = Cursors.Hand,
             ToolTip = "点击编辑；右键或拖到日视图时段可安排工作；拖到周/月日期格会修改截止日；↗ 查看详情",
@@ -114,11 +117,17 @@ public partial class FloatingWidgetWindow
             row.BorderThickness = new Thickness(3, 1, 1, 1);
         }
 
+        if (state.DayLabel is not null && task.Plan?.Date == state.Style.Day)
+        {
+            EnablePlanDrop(row, task);
+            row.ToolTip = "拖到同组计划的上半行或下半行调整顺序；右键置顶、改期或移出计划";
+        }
+
         Point? dragOrigin = null;
         var dragged = false;
         row.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (e.OriginalSource is Button) return;
+            if (FindAncestor<Button>(e.OriginalSource as DependencyObject) is not null) { dragOrigin = null; return; }
             dragOrigin = e.GetPosition(row);
             dragged = false;
         };
@@ -146,24 +155,15 @@ public partial class FloatingWidgetWindow
             }
         };
 
-        var menu = new ContextMenu();
-        AddFocusMenuActions(menu, task, isFocused, isFocusRunning);
-        AddPlanningActions(menu, task);
-        var edit = new MenuItem { Header = "编辑详情" };
-        edit.Click += (_, _) => _runtime.EditTask(task);
-        var hide = new MenuItem { Header = "从悬浮窗隐藏" };
-        hide.Click += (_, _) => _runtime.HideTaskFromWidget(task);
-        var delete = new MenuItem { Header = "删除" };
-        delete.Click += (_, _) => _runtime.DeleteTask(task);
-        menu.Items.Add(edit);
-        menu.Items.Add(hide);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(delete);
-        row.ContextMenu = menu;
+        row.ContextMenu = new ContextMenu();
+        row.ContextMenu.Opened += (_, _) =>
+        {
+            if (!row.ContextMenu.HasItems) PopulateTaskMenu(row.ContextMenu, task, isFocused, isFocusRunning);
+        };
 
         var showFocusButton = !task.IsCompleted && !task.IsDeleted;
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(showFocusButton ? 90 : 62) });
         var complete = new Button
@@ -177,7 +177,8 @@ public partial class FloatingWidgetWindow
             BorderThickness = new Thickness(0),
             Padding = new Thickness(0),
             Cursor = Cursors.Hand,
-            VerticalAlignment = VerticalAlignment.Top
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, -4, 0, -4)
         };
         complete.Click += (_, e) =>
         {
@@ -188,7 +189,7 @@ public partial class FloatingWidgetWindow
         System.Windows.Automation.AutomationProperties.SetName(complete, $"{complete.ToolTip} · {task.Title}");
         grid.Children.Add(complete);
 
-        var body = new StackPanel();
+        var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(body, 1);
         var title = new TextBlock
         {
@@ -197,35 +198,53 @@ public partial class FloatingWidgetWindow
             FontSize = titleSize,
             FontWeight = state.Highlighted ? FontWeights.Bold : weight,
             TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+            LineHeight = Math.Ceiling(titleSize * 1.45),
+            MaxHeight = 2 * Math.Ceiling(titleSize * 1.45),
             FontStyle = state.Style.Italic ? FontStyles.Italic : FontStyles.Normal
         };
         title.SetResourceReference(TextBlock.ForegroundProperty, state.Highlighted ? "WidgetDueTextBrush" : "TaskTextBrush");
         if (task.IsCompleted) title.TextDecorations = TextDecorations.Strikethrough;
         body.Children.Add(title);
 
-        var trackedSuffix = isFocused
-            ? (isFocusRunning ? "  ·  ● 专注中" : "  ·  ⏸ 已暂停")
-            : string.Empty;
-        if (task.TrackedSeconds > 0)
-        {
-            trackedSuffix += $"  ·  ⏱ {task.TrackedTimeText}";
-        }
+        var labels = new List<string>();
+        if (task.DueDate.HasValue) labels.Add(DueText(task));
+        if (state.FollowLabel is { } follow) labels.Add(follow);
+        if (state.DayLabel is { Length: > 0 } day) labels.Add(day);
+        if (task.IsCompleted) labels.Add("已完成");
+        else if (blocked) labels.Add("受阻");
+        if (isFocused) labels.Add(isFocusRunning ? "● 专注中" : "⏸ 已暂停");
+        if (task.TrackedSeconds > 0) labels.Add($"⏱ {task.TrackedTimeText}");
+        if (state.NextStep is not null) labels.Add(task.Title);
+        if (TaskContext(task) is { Length: > 0 } project) labels.Add(project);
+        var metadata = string.Join(" · ", labels);
         var context = new TextBlock
         {
-            Text = $"{(state.NextStep is null ? "" : task.Title + "  ·  ")}{TaskContext(task)}  ·  {DueText(task)}{trackedSuffix}{(task.IsCompleted ? "  ·  已完成" : blocked ? "  ·  受阻" : string.Empty)}",
+            Text = metadata.ReplaceLineEndings(" "),
             FontFamily = family,
             FontSize = Math.Max(11, titleSize - 2),
             FontStyle = state.Style.Italic ? FontStyles.Italic : FontStyles.Normal,
             FontWeight = weight,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 3, 0, 0)
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Visibility = labels.Count > 0 ? Visibility.Visible : Visibility.Collapsed,
+            Margin = new Thickness(0, 1, 0, 0)
+        };
+        row.ToolTip = new TextBlock
+        {
+            Text = title.Text + (labels.Count > 0 ? "\n" + metadata : "") + "\n" + row.ToolTip,
+            TextWrapping = TextWrapping.Wrap, MaxWidth = 380
         };
         context.SetResourceReference(TextBlock.ForegroundProperty, "TaskMutedTextBrush");
-        body.Children.Add(context);
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(context, 1);
+        Grid.SetColumn(context, 1);
+        Grid.SetColumnSpan(context, 2);
 
         if (task.HasSteps || task.Progress > 0 || task.Status == TodoStatus.InProgress)
         {
-            var progressGrid = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+            var progressGrid = new Grid { Margin = new Thickness(0, 3, 0, 0) };
             progressGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             progressGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
             progressGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -280,12 +299,13 @@ public partial class FloatingWidgetWindow
         }
 
         grid.Children.Add(body);
+        grid.Children.Add(context);
         var actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(2, -3, 0, 0)
+            Margin = new Thickness(2, -4, 0, -4)
         };
         if (showFocusButton)
         {
@@ -328,6 +348,25 @@ public partial class FloatingWidgetWindow
         grid.Children.Insert(0, bevel);
         row.Child = grid;
         return row;
+    }
+
+    private void PopulateTaskMenu(ContextMenu menu, TodoTask task, bool isFocused, bool isFocusRunning)
+    {
+        AddFocusMenuActions(menu, task, isFocused, isFocusRunning);
+        AddPlanningActions(menu, task);
+        var edit = new MenuItem { Header = "编辑详情" };
+        edit.Click += (_, _) => _runtime.EditTask(task);
+        var hide = new MenuItem { Header = "从悬浮窗隐藏" };
+        hide.Click += (_, _) => _runtime.HideTaskFromWidget(task);
+        var delete = new MenuItem { Header = "删除" };
+        delete.Click += (_, _) => _runtime.DeleteTask(task);
+        menu.Items.Add(edit);
+        var template = new MenuItem { Header = "存为模板…" };
+        template.Click += (_, _) => _runtime.ShowTaskTemplates(task);
+        menu.Items.Add(template);
+        menu.Items.Add(hide);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(delete);
     }
 
     private void AddFocusMenuActions(ContextMenu menu, TodoTask task, bool isFocused, bool isFocusRunning)
@@ -392,7 +431,7 @@ public partial class FloatingWidgetWindow
         {
             labels.Add(task.Category.Trim());
         }
-        return labels.Count == 0 ? "收件箱" : string.Join(" / ", labels);
+        return string.Join(" / ", labels);
     }
 
     private Button StepButton(string text, Action action)

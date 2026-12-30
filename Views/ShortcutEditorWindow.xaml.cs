@@ -101,6 +101,11 @@ public partial class ShortcutEditorWindow : Window
         { ThemedMessageBox.Show(this, "请输入有效网址、应用协议或已存在的文件 / 文件夹路径。", "快捷启动"); TargetBox.Focus(); return; }
 
         _workingCopy.Name = name;
+        if (!string.Equals(target, _workingCopy.Target, StringComparison.OrdinalIgnoreCase))
+        {
+            _workingCopy.Group = Directory.Exists(target) ? "folders" : null;
+            _workingCopy.GroupOrder = null;
+        }
         if (!string.IsNullOrWhiteSpace(IconBox.Text)) _workingCopy.Icon = IconBox.Text.Trim();
         _workingCopy.Target = target;
         Result = _workingCopy;

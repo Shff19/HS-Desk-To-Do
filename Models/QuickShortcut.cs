@@ -8,6 +8,8 @@ public sealed class QuickShortcut : ObservableObject
     private DateTime _createdAt = DateTime.Now;
 
     public Guid Id { get; set; } = Guid.NewGuid();
+    public string? Group { get; set; }
+    public int? GroupOrder { get; set; }
 
     public string Name
     {
@@ -36,6 +38,8 @@ public sealed class QuickShortcut : ObservableObject
     public QuickShortcut Clone() => new()
     {
         Id = Id,
+        Group = Group,
+        GroupOrder = GroupOrder,
         Name = Name,
         Target = Target,
         Icon = Icon,
@@ -44,6 +48,8 @@ public sealed class QuickShortcut : ObservableObject
 
     public void CopyFrom(QuickShortcut other)
     {
+        Group = other.Group;
+        GroupOrder = other.GroupOrder;
         Name = other.Name;
         Target = other.Target;
         Icon = other.Icon;

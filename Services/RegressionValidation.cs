@@ -38,7 +38,12 @@ internal static partial class RegressionValidation
         AuditRegression.Run(directory);
         JobRegression.Run(directory);
         RunPlanningChecks(directory);
+        RunCaptureAndLauncherChecks(directory);
+        RunTodayWorkChecks(directory);
+        RunStickyNoteChecks(directory);
         FocusAndPaletteRegression.Run(directory);
+        RunReminderWorkflowChecks(directory);
+        RunCompactWorkspaceChecks(directory);
     }
 
     private static void RunCalendarChecks(string directory)
@@ -93,7 +98,16 @@ internal static partial class RegressionValidation
             Check(runtime.State.Settings.CalendarModeEnabled && Named<Button>(calendar, "CalendarModeButton").ContextMenu is null, "Calendar toolbar button must switch directly without a menu.");
             Check(Descendants(Named<StackPanel>(calendar, "CalendarPanel")).OfType<TextBlock>().Any(t => t.Text == "日历模式"), "Calendar view must have a clear title.");
             var modeRow = Descendants(Named<StackPanel>(calendar, "CalendarPanel")).OfType<WrapPanel>().Single();
-            Check(modeRow.Children.OfType<Button>().Last().Name == "CalendarExportButton", "Export must follow the All range button.");
+            var more = modeRow.Children.OfType<Button>().Last();
+            Check(more.Name == "CalendarMore" && modeRow.Children.OfType<Button>().Take(3).Select(b => b.Content).SequenceEqual(["日", "周", "月"])
+                && more.ContextMenu.Items.OfType<MenuItem>().Select(m => m.Header).SequenceEqual(["季度", "年", "全部", "导出…"]),
+                "Frequent views stay direct and Export follows All in the More menu.");
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            DrainDispatcher();
+            Check(more.ContextMenu.IsOpen, "The More menu must open on a left click.");
+            more.ContextMenu.IsOpen = false;
+            more.ContextMenu.Items.OfType<MenuItem>().First().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Check(runtime.State.Settings.CalendarViewMode == "Quarter", "Overview views must remain selectable from More.");
             var exportDialog = new CalendarExportWindow(runtime, leap, CalendarView.Month);
             try
             {
@@ -132,7 +146,9 @@ internal static partial class RegressionValidation
                 var periodCount = calendar.CalendarTasks().Length;
                 Button DateButton() => Descendants(Named<StackPanel>(calendar, "CalendarPanel")).OfType<Button>().Single(b => b.Tag is DateTime date && date == leap);
                 var labels = Descendants(Named<StackPanel>(calendar, "CalendarPanel")).OfType<Button>().Where(b => b.Tag is DateTime).Select(b => b.Content?.ToString()).ToArray();
-                DateButton().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                var originalCell = DateButton();
+                originalCell.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Check(ReferenceEquals(originalCell, DateButton()), "Date selection must retain the current grid controls.");
                 Check(runtime.State.Settings.CalendarViewMode == view.ToString() && Named<StackPanel>(calendar, "CalendarPanel").Visibility == Visibility.Visible, "Picking a date must retain the week/month calendar.");
                 Check(calendar.CalendarTasks().Length == 1, "Picking a date must filter the task list to that day.");
                 Check(labels.SequenceEqual(Descendants(Named<StackPanel>(calendar, "CalendarPanel")).OfType<Button>().Where(b => b.Tag is DateTime).Select(b => b.Content?.ToString())), "Date selection must preserve all calendar cells and counts.");
@@ -854,8 +870,10 @@ internal static partial class RegressionValidation
                 DrainDispatcher();
                 Check(ReferenceEquals(Field<Border>(widget, "_inlineTaskEditor"), editor) && taskPanel.Children.Contains(editor)
                     && controls.SequenceEqual(Descendants(editor).OfType<Control>()) && unloads == 0, "StateChanged/filtering detached or recreated the inline editor.");
-                Check(boxes.Select((box, index) => box.Text == $"draft {index} pending" && box.SelectionStart == 2 && box.SelectionLength == 5).All(value => value)
-                    && boxes[0].IsKeyboardFocused && JsonSerializer.Serialize(target) == beforeDraft, "Refresh lost draft text, selection or focus, or wrote an unfinished edit into the model.");
+                Check(boxes.Select((box, index) => box.Text == $"draft {index} pending" && box.SelectionStart == 2 && box.SelectionLength == 5).All(value => value),
+                    "Refresh lost draft text or selection.");
+                Check(boxes[0].IsKeyboardFocused, $"Inline title lost keyboard focus during refresh (active window: {widget.IsActive}).");
+                Check(JsonSerializer.Serialize(target) == beforeDraft, "Refresh wrote an unfinished edit into the model.");
                 Check(view != "undated" || taskPanel.Children.OfType<Border>().All(row => ReferenceEquals(row, editor) || row.Tag is TodoTask { DueDate: null }),
                     "The undated filter must exclude dated rows other than the retained draft.");
             }

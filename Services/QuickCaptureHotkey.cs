@@ -5,7 +5,7 @@ namespace DeskTodoWidget.Services;
 
 internal sealed class QuickCaptureHotkey : IDisposable
 {
-    private const int Id = 0x4454;
+    private readonly int _id;
     private const uint ModAlt = 0x0001;
     private const uint ModControl = 0x0002;
     private const uint ModShift = 0x0004;
@@ -26,8 +26,9 @@ internal sealed class QuickCaptureHotkey : IDisposable
         ("None", "禁用全局快捷键")
     ];
 
-    public QuickCaptureHotkey(IntPtr handle, Action<Action?> capture, string spec = "Ctrl+Alt+N")
+    public QuickCaptureHotkey(IntPtr handle, Action<Action?> capture, string spec = "Ctrl+Alt+N", int id = 0x4454)
     {
+        _id = id;
         _handle = handle;
         _capture = capture;
         _source = HwndSource.FromHwnd(handle);
@@ -39,7 +40,7 @@ internal sealed class QuickCaptureHotkey : IDisposable
         }
 
         DisplayName = display;
-        Registered = RegisterHotKey(handle, Id, ModNoRepeat | modifiers, virtualKey);
+        Registered = RegisterHotKey(handle, _id, ModNoRepeat | modifiers, virtualKey);
         if (Registered) _source?.AddHook(Hook);
     }
 
@@ -91,7 +92,7 @@ internal sealed class QuickCaptureHotkey : IDisposable
 
     private IntPtr Hook(IntPtr hwnd, int message, IntPtr wparam, IntPtr lparam, ref bool handled)
     {
-        if (message == 0x0312 && wparam.ToInt32() == Id)
+        if (message == 0x0312 && wparam.ToInt32() == _id)
         {
             handled = true;
             var origin = GetForegroundWindow();
@@ -106,7 +107,7 @@ internal sealed class QuickCaptureHotkey : IDisposable
         return IntPtr.Zero;
     }
 
-    public void Dispose() { if (Registered) UnregisterHotKey(_handle, Id); _source?.RemoveHook(Hook); }
+    public void Dispose() { if (Registered) UnregisterHotKey(_handle, _id); _source?.RemoveHook(Hook); }
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();

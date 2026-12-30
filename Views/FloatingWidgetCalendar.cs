@@ -13,6 +13,11 @@ public partial class FloatingWidgetWindow
     private DateTime CalendarListDate => _selectedCalendarDay ?? _calendarDate;
     private CalendarView CalendarListView => _selectedCalendarDay.HasValue ? CalendarView.Day : CurrentCalendarView;
     private int _calendarVisibleLimit = 50;
+    private (CalendarView View, DateTime Anchor, int Pending, bool Quiet)? _calendarHeader;
+    private readonly List<Button> _calendarCells = [];
+    private Button? _openSelectedDay;
+    private TextBlock? _calendarSummary;
+    private MenuItem? _calendarExport;
     private bool CalendarEnabled => _runtime.State.Settings.CalendarModeEnabled;
     private CalendarView CurrentCalendarView => CalendarLayout.Parse(_runtime.State.Settings.CalendarViewMode);
 
@@ -49,7 +54,7 @@ public partial class FloatingWidgetWindow
         _selectedCalendarDay = _selectedCalendarDay == date.Date ? null : date.Date;
         _calendarVisibleLimit = 50;
         if (saveDraft) _runtime.PersistState();
-        Refresh();
+        RefreshTasks(RefreshCalendar());
         TaskListScroll.ScrollToTop();
     }
 
@@ -68,35 +73,99 @@ public partial class FloatingWidgetWindow
         button.Click += (_, _) => action(); return button;
     }
 
-    private void RefreshCalendar()
+    private TodoTask[]? RefreshCalendar()
     {
         CalendarPanel.Visibility = CalendarEnabled ? Visibility.Visible : Visibility.Collapsed;
         FilterExpander.Visibility = CalendarEnabled ? Visibility.Collapsed : Visibility.Visible;
         WidgetSummaryCard.Visibility = !CalendarEnabled && _runtime.State.Settings.WidgetSummaryVisible ? Visibility.Visible : Visibility.Collapsed;
-        CalendarModeButton.SetResourceReference(BackgroundProperty, CalendarEnabled ? "WidgetHighlightBrush" : "WidgetControlBrush");
+        if (!CalendarEnabled) CalendarModeButton.ClearValue(BackgroundProperty);
+        else if (_runtime.State.Settings.KeepToolbarReadable) CalendarModeButton.Background = ReadableCalendarBrush;
+        else CalendarModeButton.SetResourceReference(BackgroundProperty, "WidgetHighlightBrush");
         CalendarModeButton.ToolTip = CalendarEnabled ? "返回待办列表" : "切换到日历模式";
         System.Windows.Automation.AutomationProperties.SetItemStatus(CalendarModeButton, CalendarEnabled ? "日历模式" : "待办列表");
-        CalendarPanel.Children.Clear();
-        if (!CalendarEnabled) return;
+        if (!CalendarEnabled)
+        {
+            if (_calendarHeader.HasValue) ClearCalendar();
+            return null;
+        }
         var view = CurrentCalendarView;
-        var title = new TextBlock { Text = "日历模式", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 4, 0, 8) };
+        // The day scheduler owns task references. Only reuse the date-based controls of other views.
+        var key = (view, _calendarDate, _runtime.State.ReminderInbox.Count, _runtime.IsQuiet);
+        if (view == CalendarView.Day || _calendarHeader != key)
+        {
+            ClearCalendar();
+            BuildCalendar(view);
+            _calendarHeader = key;
+        }
+        var tasks = CalendarTasks();
+        if (_calendarCells.Count > 0) UpdateCalendarCells(view, tasks);
+        _calendarExport!.ToolTip = "默认导出" + CalendarLayout.Label(CalendarListDate, CalendarListView) + "，也可选择其他范围";
+        if (_openSelectedDay is not null)
+            _openSelectedDay.Visibility = _selectedCalendarDay.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        var scope = _selectedCalendarDay.HasValue ? $"{_selectedCalendarDay:M月d日}（再次点选恢复本范围）" : "本范围";
+        var hint = view is CalendarView.Week or CalendarView.Month ? " · ● 有计划 · 拖入改截止日" : "";
+        _calendarSummary!.Text = $"{scope} {tasks.Length} 项 · {tasks.Count(t => !t.IsCompleted)} 项未完成{hint}";
+        return tasks;
+    }
+
+    private void ClearCalendar()
+    {
+        _calendarHeader = null;
+        _calendarCells.Clear();
+        _openSelectedDay = null;
+        _calendarSummary = null;
+        _calendarExport = null;
+        CalendarPanel.Children.Clear();
+    }
+
+    private void BuildCalendar(CalendarView view)
+    {
+        var title = new TextBlock { Text = "日历模式", FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         title.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-        CalendarPanel.Children.Add(title);
+        var header = new DockPanel();
+        if (_runtime.State.ReminderInbox.Count > 0)
+        {
+            var inbox = CalendarButton($"提醒 {_runtime.State.ReminderInbox.Count}", () => _runtime.PresentReminders());
+            inbox.Name = "CalendarInbox";
+            inbox.Padding = new Thickness(6, 3, 6, 3);
+            inbox.ToolTip = PendingReminderButton.ToolTip;
+            DockPanel.SetDock(inbox, Dock.Right);
+            header.Children.Add(inbox);
+        }
         var modes = new WrapPanel();
-        foreach (var mode in Enum.GetValues<CalendarView>())
+        modes.Children.Add(title);
+        foreach (var mode in new[] { CalendarView.Day, CalendarView.Week, CalendarView.Month })
         {
             var button = CalendarButton(CalendarLayout.Name(mode), () => SetCalendarMode(true, mode));
+            button.Padding = new Thickness(7, 4, 7, 4);
             button.FontWeight = mode == view ? FontWeights.Bold : FontWeights.Normal;
             if (mode == view) button.SetResourceReference(BackgroundProperty, "WidgetHighlightBrush");
             System.Windows.Automation.AutomationProperties.SetItemStatus(button, mode == view ? "已选中" : "未选中");
             modes.Children.Add(button);
         }
-        var export = CalendarButton("导出…", () => _runtime.ChooseCalendarExport(this, CalendarListDate, CalendarListView));
-        export.Name = "CalendarExportButton";
-        export.ToolTip = "默认导出" + CalendarLayout.Label(CalendarListDate, CalendarListView) + "，也可选择其他范围";
-        modes.Children.Add(export);
-        CalendarPanel.Children.Add(modes);
-        var navigation = new DockPanel { Margin = new Thickness(0, 6, 0, 8) };
+        var menu = new ContextMenu { Placement = PlacementMode.Bottom };
+        foreach (var mode in new[] { CalendarView.Quarter, CalendarView.Year, CalendarView.All })
+        {
+            var item = new MenuItem { Header = CalendarLayout.Name(mode), IsChecked = mode == view };
+            item.Click += (_, _) => SetCalendarMode(true, mode);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        _calendarExport = new MenuItem { Header = "导出…", Name = "CalendarExportButton" };
+        _calendarExport.Click += ExportRange_Click;
+        menu.Items.Add(_calendarExport);
+        var extended = view is CalendarView.Quarter or CalendarView.Year or CalendarView.All;
+        var more = CalendarButton(extended ? $"{CalendarLayout.Name(view)} ▾" : "更多 ▾", () => menu.IsOpen = true);
+        more.Name = "CalendarMore";
+        more.Padding = new Thickness(7, 4, 7, 4);
+        more.ToolTip = "更多：季度、年、全部、导出";
+        more.ContextMenu = menu;
+        menu.PlacementTarget = more;
+        if (extended) HighlightDueChip(more, true);
+        modes.Children.Add(more);
+        header.Children.Add(modes);
+        CalendarPanel.Children.Add(header);
+        var navigation = new DockPanel { Margin = new Thickness(0, 3, 0, 4) };
         if (view != CalendarView.All)
         {
             var back = CalendarButton("‹", () => SetCalendarMode(true, view, CalendarLayout.Move(_calendarDate, view, -1)));
@@ -117,7 +186,6 @@ public partial class FloatingWidgetWindow
         heading.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush"); navigation.Children.Add(heading);
         CalendarPanel.Children.Add(navigation);
 
-        var tasks = CalendarTasks();
         if (view == CalendarView.Day) AddDaySchedule(_calendarDate.Date);
         if (view is CalendarView.Week or CalendarView.Month or CalendarView.Quarter or CalendarView.Year)
         {
@@ -129,40 +197,81 @@ public partial class FloatingWidgetWindow
                     var weekday = new TextBlock { Text = label, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 6) };
                     weekday.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush"); grid.Children.Add(weekday);
                 }
-            var counts = CalendarLayout.Tasks(_runtime.State.Tasks, _calendarDate, view).Where(t => TaskExport.DateOf(t).HasValue).GroupBy(t => TaskExport.DateOf(t)!.Value).ToDictionary(g => g.Key, g => g.Count());
-            var planCounts = _runtime.State.Tasks.Where(t => !t.IsCompleted && !t.IsDeleted && t.Plan is not null)
-                .GroupBy(t => t.Plan!.Date).ToDictionary(g => g.Key, g => g.Count());
             foreach (var date in CalendarLayout.Days(_calendarDate, view))
             {
-                var count = monthly ? counts.Where(kv => kv.Key.Year == date.Year && kv.Key.Month == date.Month).Sum(kv => kv.Value) : counts.GetValueOrDefault(date);
-                var label = monthly ? $"{date.Month}月" : date.Day.ToString();
-                if (!monthly && date == DateTime.Today) label += "·今";
-                if (!monthly && planCounts.TryGetValue(date, out var planCount)) label += $" · 计划{planCount}";
-                var button = CalendarButton(label + (count > 0 ? $"\n{count}项" : "\n—"), () =>
+                if (view == CalendarView.Month && date.Month != _calendarDate.Month)
+                {
+                    if (date > _calendarDate) break;
+                    grid.Children.Add(new Border());
+                    continue;
+                }
+                var button = CalendarButton("", () =>
                 {
                     if (monthly) SetCalendarMode(true, CalendarView.Month, date);
                     else SelectCalendarDay(date);
                 });
                 button.Tag = date;
-                button.Padding = new Thickness(2, 6, 2, 6); button.FontSize = 11;
-                button.ToolTip = monthly ? $"查看{date:yyyy年M月}，共 {count} 项" : $"查看{date:yyyy年M月d日}，共 {count} 项。把待办拖到这个日期格会修改截止日";
-                if (!monthly && !(view == CalendarView.Month && date.Month != _calendarDate.Month))
-                {
-                    AcceptTaskDrop(button, task => _runtime.RescheduleDueDate(task, date));
-                }
-                if (!monthly && view == CalendarView.Month && date.Month != _calendarDate.Month)
-                    button.Visibility = Visibility.Hidden; // Leading/trailing cells are outside this export range.
-                if (!monthly && date == (_selectedCalendarDay ?? _calendarDate)) button.SetResourceReference(BackgroundProperty, "WidgetHighlightBrush");
+                button.Padding = new Thickness(1, 4, 1, 4);
+                button.FontSize = 11;
+                if (!monthly) AcceptTaskDrop(button, task => _runtime.RescheduleDueDate(task, date));
+                _calendarCells.Add(button);
                 grid.Children.Add(button);
             }
             CalendarPanel.Children.Add(grid);
         }
-        if (_selectedCalendarDay is { } selected && view is CalendarView.Week or CalendarView.Month)
-            CalendarPanel.Children.Add(CalendarButton("打开所选日的工作时段", () => SetCalendarMode(true, CalendarView.Day, selected)));
-        var scope = _selectedCalendarDay.HasValue ? $"{_selectedCalendarDay:M月d日}（再次点选恢复本范围）" : "本范围";
-        var dragHint = view is CalendarView.Week or CalendarView.Month ? " · 拖到日期格修改截止日" : "";
-        var summary = new TextBlock { Text = $"{scope} {tasks.Length} 项 · {tasks.Count(t => !t.IsCompleted)} 项未完成{dragHint}", TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(2, 8, 0, 2) };
-        summary.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush"); CalendarPanel.Children.Add(summary);
+        if (view is CalendarView.Week or CalendarView.Month)
+        {
+            _openSelectedDay = CalendarButton("打开所选日的工作时段", () => SetCalendarMode(true, CalendarView.Day, CalendarListDate));
+            CalendarPanel.Children.Add(_openSelectedDay);
+        }
+        _calendarSummary = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(2, 6, 0, 2) };
+        _calendarSummary.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
+        CalendarPanel.Children.Add(_calendarSummary);
+    }
+
+    private void UpdateCalendarCells(CalendarView view, TodoTask[] tasks)
+    {
+        var monthly = view is CalendarView.Quarter or CalendarView.Year;
+        var range = _selectedCalendarDay.HasValue ? CalendarLayout.Tasks(_runtime.State.Tasks, _calendarDate, view) : tasks;
+        var counts = new Dictionary<DateTime, int>();
+        foreach (var task in range)
+        {
+            var date = TaskExport.DateOf(task)!.Value;
+            var key = monthly ? new DateTime(date.Year, date.Month, 1) : date;
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        }
+        var plans = new Dictionary<DateTime, int>();
+        if (!monthly)
+        {
+            var (start, end) = CalendarLayout.Range(_calendarDate, view);
+            foreach (var task in _runtime.State.Tasks)
+                if (!task.IsDeleted && !task.IsCompleted && task.Plan is { Date: var day } && day >= start && day <= end)
+                    plans[day] = plans.GetValueOrDefault(day) + 1;
+        }
+        foreach (var button in _calendarCells)
+        {
+            var date = (DateTime)button.Tag;
+            var count = counts.GetValueOrDefault(date);
+            var planned = plans.GetValueOrDefault(date);
+            var label = monthly ? $"{date.Month}月" : date.Day.ToString();
+            if (!monthly && date == DateTime.Today) label += "今";
+            if (planned > 0) label += "●";
+            var total = !monthly && count > 999 ? "999+" : count > 0 ? $"{count}项" : "—";
+            var text = $"{label}\n{total}";
+            if (!Equals(button.Content, text)) button.Content = text;
+            var tip = monthly ? $"查看{date:yyyy年M月}，共 {count} 项" : $"查看{date:yyyy年M月d日}，共 {count} 项，工作计划 {planned} 项。拖入待办修改截止日";
+            if (!Equals(button.ToolTip, tip))
+            {
+                button.ToolTip = tip;
+                System.Windows.Automation.AutomationProperties.SetName(button, tip);
+            }
+            var selected = !monthly && date == (_selectedCalendarDay ?? _calendarDate);
+            var status = selected ? "已选中" : "未选中";
+            if (System.Windows.Automation.AutomationProperties.GetItemStatus(button) == status) continue;
+            System.Windows.Automation.AutomationProperties.SetItemStatus(button, status);
+            if (selected) button.SetResourceReference(BackgroundProperty, "WidgetHighlightBrush");
+            else button.ClearValue(BackgroundProperty);
+        }
     }
 
     private static void AcceptTaskDrop(Button button, Action<TodoTask> drop)

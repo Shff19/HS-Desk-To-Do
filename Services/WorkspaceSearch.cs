@@ -163,10 +163,19 @@ public sealed partial class AppRuntime
             var clock = FocusDuration.FormatClock(FocusDisplaySeconds);
             entries.Add(new("操作", $"{toggleLabel} · {focused.Title}（{clock}）", "focus pomodoro timer pause resume 计时 番茄钟", ToggleFocusPause));
             entries.Add(new("操作", $"结束并保存专注 · {focused.Title}", "focus stop save 停止 计时 耗时", () => StopFocus()));
-            entries.Add(new("操作", $"完成当前专注待办 · {focused.Title}", "focus complete done 勾选", CompleteFocusedTask));
+            var step = focused.NextStep;
+            var label = step is null ? $"完成当前专注待办 · {focused.Title}" : $"完成专注下一步 · {step.Title} · {focused.Title}";
+            entries.Add(new("操作", label, "focus complete done 勾选", () =>
+            {
+                if (FocusedTask == focused && focused.NextStep?.Id == step?.Id) CompleteFocusedTask();
+            }));
         }
 
-        entries.Add(new("操作", "打开我的今天", "个人计划 myday", () => WidgetWindow?.ShowPersonalView("myday")));
+        entries.Add(new("操作", "打开今日工作", "我的今天 个人计划 myday today view 筛选", () => WidgetWindow?.ShowPersonalView("today")));
+        entries.Add(new("操作", "每日早报", "今日安排 早上 morning", () => ShowDailyReview(false)));
+        entries.Add(new("操作", "每日收尾", "下班 明天 批量 顺延 wrap", () => ShowDailyReview(true)));
+        if (State.ReminderInbox.Count > 0)
+            entries.Add(new("操作", "待处理提醒", "免打扰 跟进", () => PresentReminders()));
         entries.Add(new("操作", "打开个人待整理", "收件箱 inbox", () => WidgetWindow?.ShowPersonalView("inbox")));
         entries.Add(new("操作", "安排今天的工作时段", "日历 排程 schedule", () => WidgetWindow?.ShowDaySchedule()));
         entries.Add(new("操作", State.Settings.CalendarModeEnabled ? "返回待办列表" : "切换到日历模式", "calendar list 视图", () => WidgetWindow?.ToggleCalendarModeFromCommand()));
@@ -174,7 +183,7 @@ public sealed partial class AppRuntime
         entries.Add(new("操作", "新建待办（完整窗口）", "create task editor 创建", CreateTask));
         entries.Add(new("操作", "新建桌面便签", "sticky note 创建", CreateNote));
         entries.Add(new("操作", "新建快捷入口", "shortcut link 创建", CreateShortcut));
-        entries.Add(new("操作", "查看今日（日期事项）", "today view 筛选", () => WidgetWindow?.ShowPersonalView("today")));
+        entries.Add(new("操作", "任务模板", "个人模板 新建 套用 template", () => ShowTaskTemplates()));
         entries.Add(new("操作", "查看逾期待办", "overdue view 筛选", () => WidgetWindow?.ShowPersonalView("overdue")));
         entries.Add(new("操作", "查看未来 7 天", "week upcoming view 筛选", () => WidgetWindow?.ShowPersonalView("week")));
         entries.Add(new("操作", "查看无日期待办", "undated view 筛选", () => WidgetWindow?.ShowPersonalView("undated")));
@@ -205,7 +214,7 @@ public sealed partial class AppRuntime
             Action? completeAction = task.IsCompleted ? null : () => RunTaskCommand(taskId, item => ToggleTaskCompleted(item, true));
             Action? focusAction = task.IsCompleted ? null : () => RunTaskCommand(taskId, item => StartFocus(item, 25));
             entries.Add(new("待办", task.Title + suffix,
-                string.Join('\n', task.Project, task.Category, task.Notes, task.SourceTarget),
+                string.Join('\n', task.Project, task.Category, task.Notes, task.SourceTarget, task.FollowUp is { } f ? $"等待反馈 跟进 {f.Reason}" : ""),
                 () => OpenSearchTask(taskId, null),
                 completeAction,
                 focusAction) { Title = task.Title });

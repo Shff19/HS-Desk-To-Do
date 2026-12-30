@@ -61,6 +61,8 @@ public sealed class TodoTask : ObservableObject, IJsonOnDeserializing, IJsonOnDe
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DayPlan? Plan { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FollowUp? FollowUp { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceTarget { get; set; }
     [JsonIgnore] public ChecklistItem? NextStep => IsCompleted ? null : Checklist.FirstOrDefault(item => !item.Done && !string.IsNullOrWhiteSpace(item.Title));
     [JsonIgnore] public bool IsDeleted => DeletedAt.HasValue;
@@ -327,7 +329,7 @@ public sealed class TodoTask : ObservableObject, IJsonOnDeserializing, IJsonOnDe
             Id = Id,
             CompletedAt = CompletedAt, DeletedAt = DeletedAt, Repeat = Repeat, NextOccurrenceId = NextOccurrenceId, RepeatAnchorDay = RepeatAnchorDay, RepeatAnchorMonth = RepeatAnchorMonth,
             Checklist = Checklist.Select(item => item.Clone()).ToList(),
-            NeedsTriage = NeedsTriage, Plan = Plan, SourceTarget = SourceTarget,
+            NeedsTriage = NeedsTriage, Plan = Plan, SourceTarget = SourceTarget, FollowUp = FollowUp,
             BeforeCompletion = BeforeCompletion is null ? null : new CompletionSnapshot { Status=BeforeCompletion.Status, Progress=BeforeCompletion.Progress, StepCurrent=BeforeCompletion.StepCurrent, StepTotal=BeforeCompletion.StepTotal, CompletedChecklistIds = [.. BeforeCompletion.CompletedChecklistIds] },
             Title = Title,
             Project = Project,
@@ -355,6 +357,7 @@ public sealed class TodoTask : ObservableObject, IJsonOnDeserializing, IJsonOnDe
         Checklist = other.Checklist.Select(item => item.Clone()).ToList();
         NeedsTriage = other.NeedsTriage;
         Plan = other.Plan;
+        FollowUp = other.FollowUp;
         SourceTarget = other.SourceTarget;
         BeforeCompletion = other.BeforeCompletion;
         Title = other.Title;
@@ -530,6 +533,8 @@ public enum RepeatRule { None, Daily, Weekdays, Weekly, Monthly, Biweekly, Yearl
 
 public sealed record DayPlan(DateTime Date, int Order, int? StartMinute = null, int Minutes = 30)
 {
+    public bool Pinned { get; init; }
+
     public static bool IsValidSlot(int minute, int duration) =>
         duration is 30 or 60 && minute >= 0 && minute % 30 == 0 && minute <= 1440 - duration;
 

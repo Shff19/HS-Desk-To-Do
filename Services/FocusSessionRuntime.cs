@@ -172,7 +172,13 @@ public sealed partial class AppRuntime
             return;
         }
 
-        ToggleTaskCompleted(task, true);
+        if (task.NextStep is { } step)
+        {
+            // Commit elapsed time with this step; the existing completion path ends the final segment.
+            FlushFocusDelta();
+            SetChecklistDone(task, step, true);
+        }
+        else ToggleTaskCompleted(task, true);
     }
 
     public void ResetTaskTrackedTime(TodoTask? task)
@@ -215,12 +221,14 @@ public sealed partial class AppRuntime
 
     private void CompleteCountdownSession()
     {
+        if (IsFocusRunning && _focusQuietFrom.HasValue)
+            _focusQuietUntil = _focusStartedUtc.AddSeconds(CurrentFocusSegmentSeconds(UtcNow())).ToLocalTime();
         var summary = FinishActiveFocusState(activityLabel: "完成专注");
         SaveAndRefresh();
         FocusChanged?.Invoke(this, EventArgs.Empty);
         if (summary is not { } info) return;
         var duration = FocusDuration.FormatCompact(info.ElapsedSeconds);
-        Notify("专注计时完成", $"{info.Title}（{duration}）");
+        if (!IsQuiet) Notify("专注计时完成", $"{info.Title}（{duration}）");
         Announce($"专注完成：{info.Title}（{duration}）", info.TaskId);
     }
 
@@ -275,6 +283,13 @@ public sealed partial class AppRuntime
         if (!_focusRunning || !_focusTaskId.HasValue) return;
         var now = UtcNow();
         var delta = CurrentFocusSegmentSeconds(now);
+        if (delta > 0)
+        {
+            var personal = State.Personal;
+            var today = now.ToLocalTime().Date;
+            personal.DailyFocusSeconds = FocusSecondsFor(today, delta);
+            personal.FocusDay = today;
+        }
         _focusSessionSeconds += delta;
         // Retain fractional seconds on intermediate saves, but do not carry an overrun into another mode.
         _focusStartedUtc = now < _focusStartedUtc || delta >= MaxFocusSegmentSeconds || (_focusIsCountdown && _focusSessionSeconds >= _focusTargetSeconds)
@@ -286,6 +301,21 @@ public sealed partial class AppRuntime
             task.TrackedSeconds = (int)Math.Min(int.MaxValue, (long)task.TrackedSeconds + delta);
             task.UpdatedAt = DateTime.Now;
         }
+    }
+
+    internal int TodayFocusSeconds(DateTime day) =>
+        FocusSecondsFor(day.Date, IsFocusRunning ? CurrentFocusSegmentSeconds(UtcNow()) : 0);
+
+    private int FocusSecondsFor(DateTime day, int liveSeconds)
+    {
+        var saved = State.Personal.FocusDay == day ? State.Personal.DailyFocusSeconds : 0;
+        if (liveSeconds <= 0) return saved;
+        // Intersect the capped UTC segment with the local day, including across daylight-saving changes.
+        var start = day.ToUniversalTime();
+        var end = day == DateTime.MaxValue.Date ? DateTime.MaxValue : day.AddDays(1).ToUniversalTime();
+        var segmentEnd = _focusStartedUtc.AddSeconds(liveSeconds);
+        var seconds = (Math.Min(end.Ticks, segmentEnd.Ticks) - Math.Max(start.Ticks, _focusStartedUtc.Ticks)) / TimeSpan.TicksPerSecond;
+        return (int)Math.Min(int.MaxValue, saved + Math.Max(0, seconds));
     }
 
     private int CurrentFocusSegmentSeconds(DateTime now)
