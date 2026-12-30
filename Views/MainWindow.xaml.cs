@@ -166,7 +166,8 @@ public partial class MainWindow : Window
             query = query.Where(task => TaskQueryService.MatchesQuery(task, search));
         }
 
-        var tasks = TaskQueryService.Sort(query, _currentView == "myday" ? "plan" : _runtime.State.Settings.TaskSort).ToList();
+        var tasks = (_currentView == "today" ? TaskQueryService.SortToday(query, today)
+            : TaskQueryService.Sort(query, _runtime.State.Settings.TaskSort)).ToList();
 
         TaskGrid.ItemsSource = tasks;
         TaskGrid.SelectedItem = selectedId.HasValue
@@ -177,8 +178,7 @@ public partial class MainWindow : Window
 
         (ViewTitleText.Text, ViewSubtitleText.Text) = _currentView switch
         {
-            "today" => ("今天", "到期、逾期、今日开始或今日提醒的事项"),
-            "myday" => ("我的今天", "按手选顺序显示；在详情中安排、移出或调整先后"),
+            "today" => ("今日工作", "手动计划在前，含到期、逾期、今日开始、提醒和完成的事项"),
             "inbox" => ("个人待整理", "打开详情安排工作，或标记已整理并保留在全部待办"),
             "upcoming" => ("未来 7 天", "今天起 7 天内到期，含尚未完成的逾期事项"),
             "recycle" => ("回收站", "可以恢复；仅永久删除才移除记录"),
@@ -204,8 +204,8 @@ public partial class MainWindow : Window
         var percentage = todayTasks.Count == 0 ? 0 : (int)Math.Round(completed * 100.0 / todayTasks.Count);
 
         TodaySummaryText.Text = todayTasks.Count == 0
-            ? "今天暂时没有日期任务"
-            : $"{todayTasks.Count} 项日期任务 · 已完成 {completed} 项" + (overdue > 0 ? $" · 逾期 {overdue} 项" : string.Empty);
+            ? "今天暂时没有工作安排"
+            : $"今日工作 {todayTasks.Count} 项 · 已完成 {completed} 项" + (overdue > 0 ? $" · 逾期 {overdue} 项" : string.Empty);
         TodayProgressBar.Value = percentage;
         TodayProgressText.Text = $"{percentage}%";
     }
@@ -224,7 +224,6 @@ public partial class MainWindow : Window
     private void RefreshViewNavigation()
     {
         SetViewButtonState(TodayViewButton, _currentView == "today");
-        SetViewButtonState(MyDayViewButton, _currentView == "myday");
         SetViewButtonState(InboxViewButton, _currentView == "inbox");
         SetViewButtonState(UpcomingViewButton, _currentView == "upcoming");
         SetViewButtonState(AllViewButton, _currentView == "all");

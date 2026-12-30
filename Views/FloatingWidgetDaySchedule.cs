@@ -26,12 +26,13 @@ public partial class FloatingWidgetWindow
 
     private void AddDaySchedule(DateTime day)
     {
-        var active = _runtime.State.Tasks.Where(t => !t.IsDeleted && !t.IsCompleted).ToList();
+        var active = _runtime.State.Tasks.Where(t => !t.IsDeleted && !t.IsCompleted);
         var planned = active.Where(t => t.Plan?.Date == day)
             .OrderBy(t => t.Plan!.StartMinute ?? int.MaxValue).ThenBy(t => t.Plan!.Order).ToList();
         var minutes = planned.Where(t => t.Plan!.StartMinute.HasValue).Sum(t => (long)t.Plan!.Minutes);
         CalendarPanel.Children.Add(Body($"工作计划 · {planned.Count} 项 · 已排 {minutes} 分钟", true));
-        foreach (var task in planned)
+        var rows = new StackPanel();
+        AddPagedTasks(rows, planned, task =>
         {
             var plan = task.Plan!;
             var row = new DockPanel();
@@ -41,17 +42,18 @@ public partial class FloatingWidgetWindow
                 DockPanel.SetDock(clear, Dock.Right);
                 row.Children.Add(clear);
             }
-            var block = CalendarButton($"{plan.TimeLabel} · {task.Title}", () => _runtime.ShowTaskDetails(task));
-            block.ToolTip = "点击查看详情；拖到半小时时间格可调整时段，拖到日视图前后翻页箭头可移到另一日";
+            var block = DayTaskButton(task, $"{plan.TimeLabel} · {task.Title}", () => _runtime.ShowTaskDetails(task));
+            block.ToolTip = $"{task.Title}\n点击查看详情；拖到半小时时间格可调整时段，拖到日视图前后翻页箭头可移到另一日";
             EnablePlanDrag(block, task);
             row.Children.Add(block);
-            CalendarPanel.Children.Add(row);
-        }
+            return row;
+        });
+        CalendarPanel.Children.Add(rows);
 
         var scheduler = new Expander { Header = "安排 / 移动工作时段…", IsExpanded = _scheduleOpen };
         void Populate()
         {
-            if (scheduler.Content is null) scheduler.Content = BuildTimeSlots(day, active);
+            if (scheduler.Content is null) scheduler.Content = BuildTimeSlots(day, active.ToList());
         }
         scheduler.Expanded += (_, _) => { _scheduleOpen = true; Populate(); };
         scheduler.Collapsed += (_, _) => _scheduleOpen = false;

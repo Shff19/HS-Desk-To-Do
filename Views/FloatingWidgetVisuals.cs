@@ -27,10 +27,14 @@ public partial class FloatingWidgetWindow
         var textPalette = WidgetThemeCatalog.GetText(textKey, string.Equals(textKey, "custom", StringComparison.OrdinalIgnoreCase) ? settings.WidgetCustomTextColor : null);
         _runtime.ApplyResourcesIfChanged();
         // Editing appearance should never make its own controls unreadable.
-        foreach (var key in new[] { "TextBrush", "MutedTextBrush", "AccentBrush" })
-            SettingsPanel.Resources[key] = Application.Current.Resources[key];
-        SettingsPanel.Resources["WidgetControlBrush"] = Application.Current.Resources["SurfaceSoftBrush"];
-        SettingsPanel.Resources["WidgetControlHoverBrush"] = Application.Current.Resources["AccentSoftBrush"];
+        foreach (var panel in new[] { SettingsPanel, QuickPanel, ShortcutsPanel })
+        {
+            foreach (var key in new[] { "TextBrush", "MutedTextBrush", "AccentBrush" })
+                panel.Resources[key] = Application.Current.Resources[key];
+            panel.Resources["WidgetControlBrush"] = Application.Current.Resources["SurfaceSoftBrush"];
+            panel.Resources["WidgetFieldBrush"] = Application.Current.Resources["SurfaceSoftBrush"];
+            panel.Resources["WidgetControlHoverBrush"] = Application.Current.Resources["AccentSoftBrush"];
+        }
         var menuColor = ((SolidColorBrush)Application.Current.Resources["TextBrush"]).Color;
 
         SetWindowBrush("TextBrush", WithOpacity(menuColor, settings.TextOpacityPercent));

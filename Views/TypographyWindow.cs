@@ -2,7 +2,6 @@
 using System.Windows.Controls;
 using System.Windows.Media;
 using DeskTodoWidget.Services;
-using Forms = System.Windows.Forms;
 namespace DeskTodoWidget.Views;
 
 public sealed class TypographyWindow : Window
@@ -40,7 +39,7 @@ public sealed class TypographyWindow : Window
         var stack=new StackPanel { Margin=new Thickness(0,0,0,18) };parent.Children.Add(stack);
         stack.Children.Add(new TextBlock { Text=title,FontSize=17,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,10) });
         var fonts=new ComboBox { IsEditable=true,MinHeight=40,Text=font,MaxDropDownHeight=250 };
-        foreach(var name in new[]{"Microsoft YaHei UI","Microsoft YaHei","SimSun","SimHei","KaiTi","DengXian","Segoe UI","Arial","Calibri","Consolas","Times New Roman"}.Concat(Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(x=>x)).Distinct())fonts.Items.Add(name);
+        fonts.ItemsSource = TypographySettings.FontNames;
         stack.Children.Add(fonts);
         var line=new StackPanel { Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,8) };stack.Children.Add(line);
         var sizes=new ComboBox { IsEditable=true,Width=86,Text=size.ToString(),MinHeight=40 };foreach(var n in new[]{10,11,12,13,14,16,18,20,22,24})sizes.Items.Add(n.ToString());line.Children.Add(sizes);
@@ -54,7 +53,7 @@ public sealed class TypographyWindow : Window
         var reset=new Button { Content="恢复此组默认值", HorizontalAlignment=HorizontalAlignment.Left, Margin=new Thickness(0,8,0,0) };stack.Children.Add(reset);
         reset.Click+=(_,_)=>{fonts.Text="Microsoft YaHei UI";sizes.Text=title.Contains("待办列表")?"14":"12";b.IsChecked=title.Contains("待办列表");i.IsChecked=false;box.Text="#24344B";};
         void Update() { preview.FontFamily=TypographySettings.Family(fonts.Text);if(double.TryParse(sizes.Text,out var n))preview.FontSize=TypographySettings.Size(n);preview.FontWeight=b.IsChecked==true?FontWeights.Bold:FontWeights.Normal;preview.FontStyle=i.IsChecked==true?FontStyles.Italic:FontStyles.Normal;if(WidgetThemeCatalog.TryNormalizeTextColor(box.Text,out _,out var c)){preview.Foreground=new SolidColorBrush(c);warning.Text=TypographySettings.Contrast(c,Color.FromRgb(248,250,252))<4.5?"此颜色在浅色背景上对比度偏低。透明度较低时还会受桌面背景影响。":"";} }
-        choose.Click+=(_,_)=>{using var dialog=new Forms.ColorDialog { FullOpen=true };if(WidgetThemeCatalog.TryNormalizeTextColor(box.Text,out _,out var c))dialog.Color=System.Drawing.Color.FromArgb(c.R,c.G,c.B);if(dialog.ShowDialog()==Forms.DialogResult.OK)box.Text=$"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";};
+        choose.Click += (_, _) => box.Text = TypographySettings.ChooseColor(box.Text);
         fonts.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Update()));sizes.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Update()));box.TextChanged+=(_,_)=>Update();b.Click+=(_,_)=>Update();i.Click+=(_,_)=>Update();Update();
         return new(fonts,sizes,b,i,box);
     }

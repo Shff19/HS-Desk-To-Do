@@ -20,8 +20,7 @@
   <TabControl x:Name="WorkspaceTabs" Grid.Row="1" Background="Transparent" BorderThickness="0">
    <TabItem Header="待办"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <WrapPanel>
-      <Button x:Name="TodayViewButton" Style="{StaticResource NavigationPill}" Tag="today" Click="ViewButton_Click">今天</Button>
-      <Button x:Name="MyDayViewButton" Style="{StaticResource NavigationPill}" Tag="myday" Click="ViewButton_Click">我的今天</Button>
+      <Button x:Name="TodayViewButton" Style="{StaticResource NavigationPill}" Tag="today" Click="ViewButton_Click">今日工作</Button>
       <Button x:Name="InboxViewButton" Style="{StaticResource NavigationPill}" Tag="inbox" Click="ViewButton_Click">个人待整理</Button>
      <Button x:Name="UpcomingViewButton" Style="{StaticResource NavigationPill}" Tag="upcoming" Click="ViewButton_Click">未来 7 天</Button>
      <Button x:Name="AllViewButton" Style="{StaticResource NavigationPill}" Tag="all" Click="ViewButton_Click">进行中</Button>
@@ -62,7 +61,7 @@
    <TabItem Header="便签与快捷启动"><ScrollViewer VerticalScrollBarVisibility="Auto"><Grid Margin="0,4,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <StackPanel><WrapPanel><Button Click="AddNote_Click">＋ 便签</Button><Button x:Name="EditNoteButton" Click="EditNote_Click" Style="{StaticResource GhostButton}">编辑</Button><Button x:Name="DeleteNoteButton" Click="DeleteNote_Click" Style="{StaticResource GhostButton}">删除</Button></WrapPanel>
      <TextBlock x:Name="NoteEmptyText" Text="创建一张桌面便签。" Margin="0,14" Foreground="{DynamicResource MutedTextBrush}"/>
-     <ListBox x:Name="NoteList" SelectionChanged="NoteList_SelectionChanged" MouseDoubleClick="NoteList_MouseDoubleClick" Margin="0,12,0,0" MaxHeight="380" Background="{DynamicResource SurfaceStrongBrush}"><ListBox.ItemTemplate><DataTemplate><StackPanel Margin="5"><TextBlock Text="{Binding Title}" FontWeight="SemiBold"/><TextBlock Text="{Binding Content}" TextTrimming="CharacterEllipsis" MaxWidth="280" FontSize="11"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
+     <ListBox x:Name="NoteList" SelectionChanged="NoteList_SelectionChanged" MouseDoubleClick="NoteList_MouseDoubleClick" Margin="0,12,0,0" MaxHeight="380" Background="{DynamicResource SurfaceStrongBrush}"><ListBox.ItemTemplate><DataTemplate><StackPanel Margin="5"><TextBlock Text="{Binding Title}" FontWeight="SemiBold"/><TextBlock Text="{Binding Preview}" TextTrimming="CharacterEllipsis" MaxWidth="280" FontSize="11"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
     </StackPanel><StackPanel Grid.Column="2"><Button Click="AddShortcut_Click" HorizontalAlignment="Left">＋ 快捷启动</Button><WrapPanel x:Name="ShortcutPanel" Margin="0,14,0,0"/></StackPanel>
    </Grid></ScrollViewer></TabItem>
    <TabItem Header="历史记录"><ListBox x:Name="ActivityList" Background="{DynamicResource SurfaceStrongBrush}" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"><ListBox.ItemTemplate><DataTemplate><StackPanel Margin="10,7"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{Binding Summary}" FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource MutedTextBrush}"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox></TabItem>

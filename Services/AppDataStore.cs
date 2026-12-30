@@ -129,6 +129,13 @@ public sealed class AppDataStore
             if (dropped > 0) skipped.Add($"{dropped} 条损坏的进件记录");
         }
 
+        if (state.Personal?.TaskTemplates is { } templates)
+        {
+            var ids = new HashSet<Guid>();
+            var dropped = templates.RemoveAll(t => t is null || t.ValidationError() is not null || !ids.Add(t.Id));
+            if (dropped > 0) skipped.Add($"{dropped} 个损坏的任务模板");
+        }
+
         if (state.Tasks is { } tasks)
         {
             var dropped = 0;
@@ -151,11 +158,19 @@ public sealed class AppDataStore
         if (state.Notes is { } notes)
         {
             var dropped = 0;
+            var invalidSections = 0;
             for (var index = notes.Count - 1; index >= 0; index--)
             {
-                if (notes[index] is null) { notes.RemoveAt(index); dropped++; }
+                var note = notes[index];
+                if (note is null) { notes.RemoveAt(index); dropped++; continue; }
+                if (note.SectionSpans is not null && note.ReadSections() is null)
+                {
+                    note.SectionSpans = null;
+                    invalidSections++;
+                }
             }
             if (dropped > 0) skipped.Add($"{dropped} 个损坏的便签");
+            if (invalidSections > 0) skipped.Add($"{invalidSections} 张便签的无效分段（文字已保留）");
         }
 
         if (state.Shortcuts is { } shortcuts)
@@ -275,9 +290,15 @@ public sealed class AppDataStore
             || state.Jobs?.Any(job => job is null) == true || state.Events?.Any(item => item is null) == true || state.Intake?.Any(item => item is null) == true)
             throw new InvalidDataException("备份含有无效项目。");
         state.Normalize();
+        var templates = state.Personal.TaskTemplates;
+        if (templates.Any(t => t is null || t.ValidationError() is not null)
+            || templates.Select(t => t.Id).Distinct().Count() != templates.Count)
+            throw new InvalidDataException("备份中的任务模板无效或 ID 重复。");
         var tasks = state.Tasks ?? [];
         var shortcuts = state.Shortcuts ?? [];
         var notes = state.Notes ?? [];
+        if (notes.Any(n => n.SectionSpans is not null && n.ReadSections() is null))
+            throw new InvalidDataException("备份中的便签分段与文字不匹配。");
         var jobs = state.Jobs ?? [];
         var events = state.Events ?? [];
         var intake = state.Intake ?? [];

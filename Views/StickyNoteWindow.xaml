@@ -16,37 +16,49 @@
         LocationChanged="Window_LocationChanged"
         SizeChanged="Window_SizeChanged"
         Closing="Window_Closing">
+    <Window.Resources>
+        <Style x:Key="NoteText" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="FontFamily" Value="{DynamicResource NoteFont}"/>
+            <Setter Property="FontSize" Value="{DynamicResource NoteSize}"/>
+            <Setter Property="Foreground" Value="{DynamicResource NoteInk}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource NoteInk}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="MinHeight" Value="20"/>
+            <EventSetter Event="LostFocus" Handler="ContentBox_LostFocus"/>
+            <EventSetter Event="TextChanged" Handler="ContentBox_TextChanged"/>
+        </Style>
+    </Window.Resources>
     <Border x:Name="Surface" CornerRadius="18" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="1" Effect="{StaticResource GlassShadow}">
         <Grid>
-            <Grid.RowDefinitions><RowDefinition Height="42" /><RowDefinition Height="*" /><RowDefinition Height="24" /></Grid.RowDefinitions>
-            <Border x:Name="HeaderSurface" Grid.Row="0" Background="{DynamicResource SurfaceSoftBrush}" CornerRadius="17,17,0,0" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+            <Grid.RowDefinitions><RowDefinition Height="42" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Border x:Name="HeaderSurface" Grid.Row="0" Background="{DynamicResource SurfaceSoftBrush}" CornerRadius="17,17,0,0"
+                    MouseLeftButtonDown="Header_MouseLeftButtonDown" MouseMove="Header_MouseMove" MouseLeftButtonUp="Header_MouseLeftButtonUp">
                 <Grid Margin="10,0,7,0">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="8" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <Border x:Name="AccentBar" Width="4" Height="22" CornerRadius="2" HorizontalAlignment="Left" VerticalAlignment="Center" />
-                    <TextBlock x:Name="TitleText" Grid.Column="1" FontFamily="Microsoft YaHei UI" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="TitleText" Grid.Column="1" FontFamily="{DynamicResource NoteFont}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource NoteInk}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource GhostButton}" Padding="5,2" FontSize="11" Click="EditButton_Click" ToolTip="编辑">✎</Button>
+                        <Button x:Name="FoldButton" Style="{StaticResource GhostButton}" Padding="5,2" FontSize="11" Click="FoldButton_Click"/>
+                        <Button Style="{StaticResource GhostButton}" Padding="5,2" FontSize="11" Click="EditButton_Click" ToolTip="编辑内容与外观" AutomationProperties.Name="编辑便签">✎</Button>
                         <Button Style="{StaticResource GhostButton}" Padding="5,2" FontSize="11" Click="HideButton_Click" ToolTip="从桌面隐藏">×</Button>
                     </StackPanel>
                 </Grid>
             </Border>
-            <Border Grid.Row="1" Background="{DynamicResource SurfaceSoftBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="11" Margin="10,7,10,4">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="8,5">
-                    <TextBox x:Name="ContentBox"
-                             FontFamily="Microsoft YaHei UI"
-                             FontSize="12"
-                             TextWrapping="Wrap"
-                             AcceptsReturn="True"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             Foreground="{DynamicResource TextBrush}"
-                             CaretBrush="{DynamicResource AccentBrush}"
-                             Padding="0"
-                             LostFocus="ContentBox_LostFocus"
-                             TextChanged="ContentBox_TextChanged" />
+            <Border x:Name="BodySurface" Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="11" Margin="10,3,10,2">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="8,5" HorizontalScrollBarVisibility="Disabled">
+                    <Grid>
+                        <TextBox x:Name="ContentBox" Style="{StaticResource NoteText}" Padding="0" AutomationProperties.Name="便签正文"/>
+                        <StackPanel x:Name="SectionPanel" Visibility="Collapsed"/>
+                    </Grid>
                 </ScrollViewer>
             </Border>
-            <TextBlock Grid.Row="2" Text="直接输入即可保存 · 可拖动缩放" FontFamily="Microsoft YaHei UI" FontSize="9" Foreground="{DynamicResource MutedTextBrush}" Margin="13,0" VerticalAlignment="Center" />
+            <DockPanel x:Name="Footer" Grid.Row="2" Margin="13,2,13,8" MinHeight="16">
+                <Button x:Name="AppendButton" DockPanel.Dock="Right" Visibility="Collapsed" Style="{StaticResource GhostButton}" FontSize="10" Padding="5,1" Click="AppendButton_Click">＋ 添加一段</Button>
+                <TextBlock x:Name="NoteStatus" FontFamily="Microsoft YaHei UI" FontSize="10" Foreground="{DynamicResource NoteInk}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
         </Grid>
     </Border>
 </Window>

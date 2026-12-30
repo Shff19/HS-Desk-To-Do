@@ -40,7 +40,7 @@ public sealed partial class AppRuntime
             var jobNote = State.Jobs.Count > 0 || State.Intake.Count > 0
                 ? $"、{State.Jobs.Count} 张作业单（{State.Events.Count} 条事件）"
                 : "";
-            ThemedMessageBox.Show(owner, $"已导出全部数据：{State.Tasks.Count} 项事项{jobNote}、{State.Notes.Count} 张便签、{State.Shortcuts.Count} 个快捷入口，以及设置、历史、提醒和草稿。\n在新版的“设置 → 事项与数据 → 导入完整数据”中选择此文件即可。\n\n外部快捷目标、图标和提醒媒体保留原路径。{ReminderMediaSummary(State.Settings.Reminders)}", "完整数据导出成功");
+            ThemedMessageBox.Show(owner, $"已导出全部数据：{State.Tasks.Count} 项事项{jobNote}、{State.Personal.TaskTemplates.Count} 个任务模板、{State.Notes.Count} 张便签、{State.Shortcuts.Count} 个快捷入口，以及设置、历史、提醒和草稿。\n在新版的“设置 → 事项与数据 → 导入完整数据”中选择此文件即可。\n\n外部快捷目标、图标和提醒媒体保留原路径。{ReminderMediaSummary(State.Settings.Reminders)}", "完整数据导出成功");
         }
         catch (Exception ex) when (IsBackupError(ex)) { ThemedMessageBox.Show(owner, ex.Message, "导出失败"); }
     }
@@ -58,7 +58,7 @@ public sealed partial class AppRuntime
                 var jobNote = imported.Jobs.Count > 0 || imported.Intake.Count > 0
                     ? $"、{imported.Jobs.Count} 张作业单（{imported.Events.Count} 条事件）"
                     : "";
-                return ThemedMessageBox.Show(owner, $"导入 {imported.Tasks.Count} 项事项{jobNote}、{imported.Notes.Count} 张便签、{imported.Shortcuts.Count} 个快捷入口，以及设置、历史、提醒和草稿？{ReminderMediaSummary(imported.Settings.Reminders)}\n\n导入将替换当前数据，而非合并。当前数据会自动另存为导入前备份。", "确认导入完整数据", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+                return ThemedMessageBox.Show(owner, $"导入 {imported.Tasks.Count} 项事项{jobNote}、{imported.Personal.TaskTemplates.Count} 个任务模板、{imported.Notes.Count} 张便签、{imported.Shortcuts.Count} 个快捷入口，以及设置、历史、提醒和草稿？{ReminderMediaSummary(imported.Settings.Reminders)}\n\n导入将替换当前数据，而非合并。当前数据会自动另存为导入前备份。", "确认导入完整数据", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
             },
             (message, title) => ThemedMessageBox.Show(owner, message, title));
     }
@@ -119,15 +119,18 @@ public sealed partial class AppRuntime
         foreach (var note in _noteWindows.Values.ToArray()) note.CloseForRuntime();
         try { _store.Save(imported); } catch { RefreshDesktopNotes(); throw; }
         StopReminder();
+        _reminderCenter?.Close();
+        _dailyReview?.Close();
         foreach (var detail in _detailWindows.Values.ToArray()) detail.Close();
         foreach (var jobDetail in _jobDetailWindows.Values.ToArray()) jobDetail.Close();
         WidgetWindow?.DiscardEditorsForRestore();
         ClearFocusSession();
+        _focusQuietFrom = _focusQuietUntil = null;
         State = imported; _undoStack.Clear(); RegisterQuickCaptureHotkey();
         WidgetWindow?.RestoreQuickDraft();
         // The imported workspace is already on disk. A second write would rotate away the prior workspace.
         RefreshWorkspace(); RefreshDesktopNotes(); Announce("完整数据已导入，导入前的数据已自动备份。");
-        if (State.ReminderInbox.Count > 0) PresentReminders();
+        if (State.ReminderInbox.Count > 0) RestorePendingWindow();
     }
 
     public void AppendItems(Window owner)

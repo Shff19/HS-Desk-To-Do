@@ -10,10 +10,16 @@ public sealed class PersonalSlot
 {
     public Dictionary<Guid, DateTime> DueReminderDeliveries { get; set; } = [];
     public List<Guid> ReminderInbox { get; set; } = [];
+    public Dictionary<Guid, PendingAlert> PendingAlerts { get; set; } = [];
+    public DateTime? LastMorning { get; set; }
+    public DateTime? LastWrapUp { get; set; }
+    public DateTime? FocusDay { get; set; }
+    public int DailyFocusSeconds { get; set; }
     public QuickTaskDraft QuickDraft { get; set; } = new();
     public Dictionary<Guid, InlineTaskDraft> InlineDrafts { get; set; } = [];
     public List<TaskActivity> TaskActivities { get; set; } = [];
     public ObservableCollection<TodoTask> Tasks { get; set; } = [];
+    public List<TaskTemplate> TaskTemplates { get; set; } = [];
     public ObservableCollection<QuickShortcut> Shortcuts { get; set; } = [];
     public ObservableCollection<StickyNote> Notes { get; set; } = [];
 }

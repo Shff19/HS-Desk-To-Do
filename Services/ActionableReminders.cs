@@ -5,8 +5,9 @@ namespace DeskTodoWidget.Services;
 
 public sealed partial class AppRuntime
 {
-    private bool PresentReminders()
+    internal bool PresentReminders(IEnumerable<Guid>? ids = null, int deferred = 0)
     {
+        if (State.ReminderInbox.Count == 0) return false;
         try
         {
             if (_reminderCenter is null)
@@ -14,7 +15,7 @@ public sealed partial class AppRuntime
                 _reminderCenter = new ReminderCenterWindow(this);
                 _reminderCenter.Closed += (_, _) => _reminderCenter = null;
             }
-            _reminderCenter.RefreshInbox();
+            _reminderCenter.Include(ids ?? State.ReminderInbox, deferred);
             if (_reminderCenter is null) return false;
             _reminderCenter.Show();
             return _reminderCenter.IsVisible;
@@ -23,10 +24,12 @@ public sealed partial class AppRuntime
     }
     private void CloseTaskReminder(Guid id)
     {
+        State.Personal.PendingAlerts.Remove(id);
         if (State.ReminderInbox.Remove(id) && State.ReminderInbox.Count == 0) StopReminder();
     }
     public void DismissTaskReminder(TodoTask task)
     {
+        if (!State.Tasks.Contains(task) || !State.ReminderInbox.Contains(task.Id)) return;
         CloseTaskReminder(task.Id); StopReminder(); RecordActivity(task, "确认提醒"); SaveAndRefresh();
     }
     public void SnoozeTask(TodoTask task, TimeSpan delay) => SnoozeTaskUntil(task, DateTime.Now.Add(delay));
@@ -40,13 +43,26 @@ public sealed partial class AppRuntime
 
     public void SnoozeTaskUntil(TodoTask task, DateTime when)
     {
-        if (task.IsCompleted || task.IsDeleted) return;
+        if (task.IsCompleted || task.IsDeleted || !State.Tasks.Contains(task)) return;
         if (when <= DateTime.Now)
         {
             Announce("请选择一个还没到的时间。");
             return;
         }
 
+        if (State.Personal.PendingAlerts.GetValueOrDefault(task.Id) is { FollowUp: true } alert && task.FollowUp is { } follow)
+        {
+            // A follow-up on its own must never replace the task's independent custom alarm.
+            task.FollowUp = follow with { At = when, Notified = false };
+            if (!alert.Standard)
+            {
+                CloseTaskReminder(task.Id);
+                task.UpdatedAt = DateTime.Now;
+                RecordActivity(task, "稍后跟进", $"{when:yyyy/M/d HH:mm}");
+                SaveAndRefresh();
+                return;
+            }
+        }
         CloseTaskReminder(task.Id); StopReminder();
         // An early custom reminder and the deadline are independent unless the snooze spans both.
         if (ReminderSchedule.DueAt(task, State.Settings.Reminders) is { } due && due <= when)
@@ -70,6 +86,16 @@ public sealed partial class AppRuntime
         fields.TryGetValue("action", out var action);
         fields.TryGetValue("id", out var idText);
         var task = Guid.TryParse(idText, out var id) ? State.Tasks.FirstOrDefault(item => item.Id == id) : null;
+        if (action is "complete" or "hour" or "morning")
+        {
+            if (!State.ReminderInbox.Contains(id)) return;
+            var current = State.Personal.PendingAlerts.GetValueOrDefault(id);
+            if (fields.TryGetValue("event", out var token))
+            {
+                if (!Guid.TryParse(token, out var parsed) || current?.Token != parsed) return;
+            }
+            else if (current is not null) return; // Untagged legacy buttons only apply to a legacy inbox entry.
+        }
         SetWidgetVisibility(true);
         WidgetWindow?.Activate();
         switch (action)

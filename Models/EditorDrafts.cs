@@ -19,7 +19,13 @@ public sealed class QuickTaskDraft
     public bool InvalidDate { get; set; }
     public QuickField LiteralFields { get; set; }
     public string SourceTarget { get; set; } = "";
+    public QuickPlan Plan { get; set; }
+    public TodoPriority? PriorityOverride { get; set; }
+    public bool Batch { get; set; }
+    public int[]? ExcludedLines { get; set; }
 }
+
+public enum QuickPlan { None, Today, Tomorrow, Later }
 
 [Flags]
 public enum QuickField { None = 0, Deadline = 1, Reminder = 2, Project = 4, Priority = 8 }

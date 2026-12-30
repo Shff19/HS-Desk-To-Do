@@ -14,6 +14,7 @@ public sealed class TaskDetailsWindow : Window
     private readonly TextBox _newItem = new() { MinHeight = 38, ToolTip = "输入子任务，按 Enter 添加", Margin = new Thickness(0, 4, 0, 8) };
     private TextBlock? _focusStatusText;
     private bool _refreshing;
+    private bool _historyOpen;
 
     public TaskDetailsWindow(AppRuntime runtime, TodoTask task)
     {
@@ -91,6 +92,7 @@ public sealed class TaskDetailsWindow : Window
             {
                 actions.Children.Add(ActionButton(_task.IsCompleted ? "重新打开" : "标记完成", () => _runtime.ToggleTaskCompleted(_task, !_task.IsCompleted)));
                 actions.Children.Add(ActionButton("编辑", () => _runtime.EditTask(_task)));
+                actions.Children.Add(ActionButton("存为模板", () => _runtime.ShowTaskTemplates(_task)));
             }
             actions.Children.Add(ActionButton(_task.IsDeleted ? "永久删除" : "移入回收站", () => _runtime.DeleteTask(_task)));
             _body.Children.Add(Text(_task.DateRangeText, 13));
@@ -133,15 +135,20 @@ public sealed class TaskDetailsWindow : Window
                 var plan = _task.Plan;
                 _body.Children.Add(Text(plan is null ? "工作计划：尚未安排" : $"工作计划：{plan.Date:M/d} · {plan.TimeLabel}", 13));
                 var planning = new WrapPanel();
+                if (_task.FollowUp is { } follow)
+                    _body.Children.Add(Text($"等待反馈：{follow.Reason} · {follow.At:yyyy/M/d HH:mm} 跟进", 13));
                 planning.Children.Add(ActionButton("今天做", () => _runtime.PlanForDay(_task, DateTime.Today)));
                 planning.Children.Add(ActionButton("明天做", () => _runtime.PlanForDay(_task, DateTime.Today.AddDays(1))));
                 if (plan is not null)
                 {
+                    planning.Children.Add(ActionButton(plan.Pinned ? "取消置顶" : "置顶", () => _runtime.TogglePlanPin(_task)));
                     planning.Children.Add(ActionButton("上移", () => _runtime.MoveInDayPlan(_task, -1)));
                     planning.Children.Add(ActionButton("下移", () => _runtime.MoveInDayPlan(_task, 1)));
                     planning.Children.Add(ActionButton("移出计划", () => _runtime.ClearDayPlan(_task)));
                 }
                 if (_task.NeedsTriage) planning.Children.Add(ActionButton("标记已整理", () => _runtime.FinishTriage(_task)));
+                planning.Children.Add(ActionButton(_task.FollowUp is null ? "等待反馈…" : "修改跟进…", () => _runtime.EditFollowUp(this, _task)));
+                if (_task.FollowUp is not null) planning.Children.Add(ActionButton("结束等待", () => _runtime.SetFollowUp(_task, null)));
                 _body.Children.Add(planning);
             }
 
@@ -168,16 +175,26 @@ public sealed class TaskDetailsWindow : Window
                 _body.Children.Add(_newItem);
                 _body.Children.Add(ActionButton("＋ 添加子任务", () => { var title = _newItem.Text; _newItem.Clear(); _runtime.AddChecklistItem(_task, title); }));
             }
-            _body.Children.Add(Text("历史记录", 15));
-            var activities = _runtime.State.TaskActivities.Where(a => a.TaskId == _task.Id).OrderByDescending(a => a.Timestamp).Take(100).ToList();
-            if (activities.Count == 0) _body.Children.Add(Text("本次升级后的操作会记录在这里。", 12, true));
-            foreach (var item in activities)
-            {
-                _body.Children.Add(Text(item.Summary, 12));
-                if (!string.IsNullOrWhiteSpace(item.Details)) _body.Children.Add(Text(item.Details, 11, true));
-            }
+            var history = new Expander { Header = "历史记录", IsExpanded = _historyOpen, Margin = new Thickness(0, 6, 0, 0) };
+            history.SetResourceReference(ForegroundProperty, "TextBrush");
+            history.Expanded += (_, _) => { _historyOpen = true; history.Content ??= History(); };
+            history.Collapsed += (_, _) => _historyOpen = false;
+            if (_historyOpen) history.Content = History();
+            _body.Children.Add(history);
         }
         finally { _refreshing = false; }
+    }
+
+    private StackPanel History()
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        foreach (var item in _runtime.State.TaskActivities.Where(a => a.TaskId == _task.Id).OrderByDescending(a => a.Timestamp).Take(100))
+        {
+            panel.Children.Add(Text(item.Summary, 12));
+            if (!string.IsNullOrWhiteSpace(item.Details)) panel.Children.Add(Text(item.Details, 11, true));
+        }
+        if (panel.Children.Count == 0) panel.Children.Add(Text("暂无历史记录。", 12, true));
+        return panel;
     }
 
     internal void RevealStep(Guid id)

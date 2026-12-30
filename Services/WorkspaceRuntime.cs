@@ -13,6 +13,8 @@ public sealed partial class AppRuntime
     private readonly Dictionary<Guid, JobDetailsWindow> _jobDetailWindows = [];
     private ReminderCenterWindow? _reminderCenter;
     private QuickCaptureHotkey? _quickCaptureHotkey;
+    private QuickCaptureHotkey? _clipboardHotkey;
+    private QuickCaptureHotkey? _noteHotkey;
     public bool CanUndo => _undoStack.Count > 0;
     public int UndoDepth => _undoStack.Count;
     public string UndoLabel => _undoStack.Count > 0 ? _undoStack[^1].Label : "撤销";
@@ -170,6 +172,7 @@ public sealed partial class AppRuntime
         }
         var next = task.Clone(); next.Id = Guid.NewGuid(); next.NextOccurrenceId = null;
         next.Plan = null;
+        next.FollowUp = null;
         next.NeedsTriage = false;
         next.Status = TodoStatus.NotStarted; next.CompletedAt = null; next.BeforeCompletion = null;
         next.Progress = 0; next.StepCurrent = 0; next.ReminderSent = false; next.TrackedSeconds = 0;
@@ -287,13 +290,27 @@ public sealed partial class AppRuntime
         if (WidgetWindow is null || !_enableSystemIntegration) return;
         _quickCaptureHotkey?.Dispose();
         _quickCaptureHotkey = null;
+        _clipboardHotkey?.Dispose();
+        _clipboardHotkey = null;
+        _noteHotkey?.Dispose();
+        _noteHotkey = null;
         var spec = State.Settings.QuickCaptureHotkey;
+        var handle = new WindowInteropHelper(WidgetWindow).Handle;
+        if (handle == IntPtr.Zero) return;
+        if (State.Settings.NoteHotkeyEnabled)
+        {
+            _noteHotkey = new(handle, ShowNewNoteFromHotkey, "Ctrl+Alt+B", 0x4456);
+            if (!_noteHotkey.Registered) Announce("Ctrl+Alt+B 已被占用，仍可点悬浮窗的便签按钮新建。");
+        }
+        if (State.Settings.ClipboardCaptureEnabled)
+        {
+            _clipboardHotkey = new(handle, WidgetWindow.ShowClipboardCapture, "Ctrl+Alt+J", 0x4455);
+            if (!_clipboardHotkey.Registered) Announce("Ctrl+Alt+J 已被占用，仍可在快记中点「粘贴」。");
+        }
         if (string.Equals(spec, "None", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
-        var handle = new WindowInteropHelper(WidgetWindow).Handle;
-        if (handle == IntPtr.Zero) return;
         _quickCaptureHotkey = new(handle, WidgetWindow.ShowQuickCaptureFromHotkey, spec);
         if (!_quickCaptureHotkey.Registered && !string.IsNullOrEmpty(_quickCaptureHotkey.DisplayName))
         {
@@ -307,10 +324,40 @@ public sealed partial class AppRuntime
         RegisterQuickCaptureHotkey();
         SaveAndRefresh();
     }
+    internal void EnableClipboardCapture(bool enabled)
+    {
+        State.Settings.ClipboardCaptureEnabled = enabled;
+        RegisterQuickCaptureHotkey();
+        SaveAndRefresh();
+    }
+
+    internal void EnableNoteHotkey(bool enabled)
+    {
+        State.Settings.NoteHotkeyEnabled = enabled;
+        RegisterQuickCaptureHotkey();
+        SaveAndRefresh();
+    }
+
+    internal void ShowNewNoteFromHotkey(Action? returnFocus)
+    {
+        if (IsExiting) return;
+        if (Application.Current.Windows.OfType<StickyNoteEditorWindow>().FirstOrDefault(w => w.IsVisible) is { } open)
+        {
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
+        }
+        CreateNote();
+        if (!HasUnsavedChanges && !IsExiting) returnFocus?.Invoke();
+    }
+
     private void DisposeWorkspaceTools()
     {
         _quickCaptureHotkey?.Dispose();
+        _clipboardHotkey?.Dispose();
+        _noteHotkey?.Dispose();
         _reminderCenter?.Close();
+        _dailyReview?.Close();
         foreach (var window in _detailWindows.Values.ToArray()) window.Close();
         foreach (var window in _jobDetailWindows.Values.ToArray()) window.Close();
     }

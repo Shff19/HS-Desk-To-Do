@@ -73,6 +73,8 @@ public partial class FloatingWidgetWindow
         var workspaceMode = _runtime.State.Settings.WorkspaceMode;
         if (!CalendarEnabled && string.Equals(workspaceMode, "personal", StringComparison.OrdinalIgnoreCase))
         {
+            _idleIntakeOpen = false;
+            IdleIntakeToggle.Visibility = Visibility.Collapsed;
             IntakeSlot.Visibility = Visibility.Collapsed;
             ExceptionStrip.Visibility = Visibility.Collapsed;
             PersonalSlotButton.Visibility = Visibility.Collapsed;
@@ -88,11 +90,10 @@ public partial class FloatingWidgetWindow
         var hasJobs = cleanJobCount > 0 || conflicts > 0 || unconfirmedDue > 0;
         var morning = !CalendarEnabled && (hasJobs || IntakeList.Children.Count > 0 || workspaceMode == "jobs");
         var showTodos = CalendarEnabled || !morning || _personalOpen;
-        IntakeSlot.Visibility = CalendarEnabled ? Visibility.Collapsed : Visibility.Visible;
         if (morning) _idleIntakeOpen = false;
-        IdleIntakeToggle.Visibility = morning ? Visibility.Collapsed : Visibility.Visible;
-        IdleIntakeToggle.Content = _idleIntakeOpen ? "收起进件槽" : "作业进件…";
-        IntakeBody.Visibility = morning || _idleIntakeOpen ? Visibility.Visible : Visibility.Collapsed;
+        IdleIntakeToggle.Visibility = morning || _idleIntakeOpen ? Visibility.Collapsed : Visibility.Visible;
+        CloseIdleIntake.Visibility = _idleIntakeOpen ? Visibility.Visible : Visibility.Collapsed;
+        IntakeSlot.Visibility = !CalendarEnabled && (morning || _idleIntakeOpen) ? Visibility.Visible : Visibility.Collapsed;
         ExceptionStrip.Visibility = !CalendarEnabled && hasJobs ? Visibility.Visible : Visibility.Collapsed;
         PersonalSlotButton.Visibility = morning ? Visibility.Visible : Visibility.Collapsed;
         InWindowJobsButton.Visibility = morning && cleanJobCount > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -121,6 +122,7 @@ public partial class FloatingWidgetWindow
     private void ToggleIdleIntake_Click(object sender, RoutedEventArgs e)
     {
         _idleIntakeOpen = !_idleIntakeOpen;
+        if (_idleIntakeOpen) FilterExpander.IsExpanded = false;
         RefreshJobSurface();
         e.Handled = true;
     }
@@ -186,13 +188,13 @@ public partial class FloatingWidgetWindow
 
     private bool IsIntakeDrop(DragEventArgs e)
     {
-        if (IntakeSlot.Visibility != Visibility.Visible || IntakeSlot.ActualWidth <= 0 || IntakeSlot.ActualHeight <= 0)
+        bool Over(FrameworkElement target)
         {
-            return false;
+            if (!target.IsVisible || target.ActualWidth <= 0 || target.ActualHeight <= 0) return false;
+            var point = e.GetPosition(target);
+            return point.X >= 0 && point.Y >= 0 && point.X <= target.ActualWidth && point.Y <= target.ActualHeight;
         }
-
-        var point = e.GetPosition(IntakeSlot);
-        return point.X >= 0 && point.Y >= 0 && point.X <= IntakeSlot.ActualWidth && point.Y <= IntakeSlot.ActualHeight;
+        return Over(IntakeSlot) || Over(IdleIntakeToggle);
     }
 
     private UIElement CreateIntakeRow(IntakeItem item)

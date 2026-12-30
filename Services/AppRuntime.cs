@@ -69,6 +69,8 @@ public sealed partial class AppRuntime : IDisposable
                 }), null, Timeout.Infinite, executeOnlyOnce: false);
         }
         SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        FocusChanged += OnReminderFocusChanged;
         SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
     }
 
@@ -118,8 +120,7 @@ public sealed partial class AppRuntime : IDisposable
         widgetWindow.Loaded += (_, _) =>
         {
             if (!_stateLoaded) return;
-            CheckReminders();
-            if (_reminderCenter is null && State.ReminderInbox.Count > 0) PresentReminders();
+            ProcessReminders(DateTime.Now, restore: true);
         };
         RefreshTrayAppearance(force: true);
     }
@@ -173,6 +174,9 @@ public sealed partial class AppRuntime : IDisposable
         }
 
         var wasCompleted=task.IsCompleted;
+        // A reminder may have fired while the modal editor was open.
+        editor.Result.FollowUp = task.FollowUp;
+        if (editor.Result.ReminderAt == task.ReminderAt) editor.Result.ReminderSent = task.ReminderSent;
         task.CopyFrom(editor.Result);
         CommitTaskChange(task, wasCompleted, "编辑");
         SaveAndRefresh();
@@ -246,23 +250,29 @@ public sealed partial class AppRuntime : IDisposable
     }
 
     internal TodoTask AddQuickTask(QuickCaptureResult parsed, string? sourceTarget)
+        => AddQuickTasks([parsed], sourceTarget, null)[0];
+
+    internal IReadOnlyList<TodoTask> AddQuickTasks(IReadOnlyList<QuickCaptureResult> rows, string? sourceTarget, DateTime? planDay)
     {
-        var task = new TodoTask
+        if (rows.Count is 0 or > QuickCaptureBatch.Limit || rows.Any(row => string.IsNullOrWhiteSpace(row.Title)))
+            throw new ArgumentException("请检查快记内容和条数。", nameof(rows));
+        var order = planDay is { } day ? NextPlanOrder(day, rows.Count) : 0;
+        var added = new List<TodoTask>(rows.Count);
+        foreach (var parsed in rows)
         {
-            Title = parsed.Title,
-            Project = parsed.Project,
-            DueDate = parsed.DueDate,
-            ReminderAt = parsed.ReminderAt,
-            Priority = parsed.Priority,
-            NeedsTriage = parsed.Fields == QuickField.None,
-            SourceTarget = sourceTarget,
-            Status = TodoStatus.NotStarted,
-            ShowOnWidget = true
-        };
-        State.Tasks.Add(task);
-        RecordActivity(task, "快速创建");
+            var task = new TodoTask
+            {
+                Title = parsed.Title, Project = parsed.Project, DueDate = parsed.DueDate,
+                ReminderAt = parsed.ReminderAt, Priority = parsed.Priority, SourceTarget = sourceTarget,
+                Plan = planDay.HasValue ? new DayPlan(planDay.Value.Date, order++, null, 30) : null,
+                NeedsTriage = planDay is null && parsed.Fields == QuickField.None
+            };
+            State.Tasks.Add(task);
+            RecordActivity(task, "快速创建");
+            added.Add(task);
+        }
         SaveAndRefresh();
-        return task;
+        return added;
     }
 
     public void AdjustTaskStep(TodoTask task, int offset)
@@ -338,7 +348,7 @@ public sealed partial class AppRuntime : IDisposable
         RefreshDesktopNotes();
     }
 
-    public void EditNote(StickyNote? note)
+    public void EditNote(StickyNote? note, bool appendSection = false)
     {
         if (note is null)
         {
@@ -346,7 +356,7 @@ public sealed partial class AppRuntime : IDisposable
         }
 
         if (_noteWindows.TryGetValue(note.Id, out var desktopNote)) desktopNote.FlushPendingChanges();
-        var editor = new StickyNoteEditorWindow(note);
+        var editor = new StickyNoteEditorWindow(note, appendSection);
         SetDialogOwner(editor);
         if (editor.ShowDialog() != true || editor.Result is null)
         {
@@ -579,9 +589,9 @@ public sealed partial class AppRuntime : IDisposable
             window.CloseForRuntime();
         }
 
-        var offset = 0;
-        foreach (var note in visibleNotes)
+        for (var offset = 0; offset < visibleNotes.Count; offset++)
         {
+            var note = visibleNotes[offset];
             if (_noteWindows.TryGetValue(note.Id, out var existing))
             {
                 existing.RefreshFromNote();
@@ -591,14 +601,27 @@ public sealed partial class AppRuntime : IDisposable
             var window = new StickyNoteWindow(this, note);
             window.Closed += (_, _) => _noteWindows.Remove(note.Id);
             _noteWindows[note.Id] = window;
-            window.Left = note.HasSavedPosition
-                ? note.DesktopLeft
-                : Math.Max(20, State.Settings.WidgetLeft + 360 + offset * 18);
-            window.Top = note.HasSavedPosition
-                ? note.DesktopTop
-                : Math.Max(20, State.Settings.WidgetTop + offset * 18);
+            if (note.HasSavedPosition)
+            {
+                window.Left = note.DesktopLeft;
+                window.Top = note.DesktopTop;
+            }
+            else if (WidgetWindow is { IsVisible: true } widget)
+            {
+                var area = DesktopLayout.WorkAreaForWindow(widget);
+                var right = widget.Left + widget.ActualWidth + 8;
+                var left = widget.Left - window.Width - 8;
+                window.Left = right + window.Width <= area.Right
+                    ? Math.Min(right + offset * 18, area.Right - window.Width)
+                    : Math.Max(area.Left, left - offset * 18);
+                window.Top = widget.Top + offset * 18;
+            }
+            else
+            {
+                window.Left = State.Settings.WidgetLeft + State.Settings.WidgetWidth + 8 + offset * 18;
+                window.Top = State.Settings.WidgetTop + offset * 18;
+            }
             window.Show();
-            offset++;
         }
     }
 
@@ -629,14 +652,6 @@ public sealed partial class AppRuntime : IDisposable
         _appliedResourceKey = key;
     }
 
-    public void HideNoteFromDesktop(StickyNote note)
-    {
-        note.DesktopVisible = false;
-        note.UpdatedAt = DateTime.Now;
-        SaveAndRefresh();
-        RefreshDesktopNotes();
-    }
-
     public void PersistNotePosition(StickyNote note, double left, double top)
     {
         note.DesktopLeft = left;
@@ -645,33 +660,16 @@ public sealed partial class AppRuntime : IDisposable
         PersistState();
     }
 
-    internal static bool CaptureNoteLayout(StickyNote note, double left, double top, double width, double height, string content)
+    internal static bool CaptureNoteLayout(StickyNote note, double left, double top, double width, double height)
     {
         if (note.HasSavedPosition && note.DesktopLeft == left && note.DesktopTop == top
-            && note.DesktopWidth == width && note.DesktopHeight == height && note.Content == content) return false;
+            && note.DesktopWidth == width && note.DesktopHeight == height) return false;
         note.DesktopLeft = left;
         note.DesktopTop = top;
         note.DesktopWidth = width;
         note.DesktopHeight = height;
         note.HasSavedPosition = true;
-        if (note.Content != content)
-        {
-            note.Content = content;
-            note.UpdatedAt = DateTime.Now;
-        }
         return true;
-    }
-
-    public void UpdateNoteContent(StickyNote note, string content)
-    {
-        if (note.Content == content)
-        {
-            return;
-        }
-
-        note.Content = content;
-        note.UpdatedAt = DateTime.Now;
-        PersistState();
     }
 
     public void ToggleAlwaysOnTop()
@@ -737,6 +735,8 @@ public sealed partial class AppRuntime : IDisposable
         DisposeWorkspaceTools();
         _isExiting = true;
         SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        FocusChanged -= OnReminderFocusChanged;
         SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
         _reminderTimer.Stop();
         DisposeFocusTimer();
@@ -789,37 +789,7 @@ public sealed partial class AppRuntime : IDisposable
         dialog.Topmost = WidgetWindow?.IsVisible == true && WidgetWindow.Topmost;
     }
 
-    private void CheckReminders()
-    {
-        var now = DateTime.Now;
-        var refresh = UpdateReminderHighlights() || now.Date != _lastReminderDay;
-        _lastReminderDay = now.Date;
-        var due = State.Tasks.Where(task => !task.IsDeleted && !task.IsCompleted
-            && ((task.ReminderAt <= now && !task.ReminderSent) || ReminderSchedule.NeedsDelivery(task, State, now))).ToList();
-        if (due.Count == 0)
-        {
-            if (refresh) StateChanged?.Invoke(this, EventArgs.Empty);
-            return;
-        }
-
-        var pending = State.ReminderInbox.ToHashSet();
-        foreach (var task in due)
-            if (pending.Add(task.Id)) State.ReminderInbox.Add(task.Id);
-        if (!PresentReminders()) return;
-        foreach (var task in due)
-        {
-            RecordActivity(task, "显示提醒");
-            if (task.ReminderAt <= now) task.ReminderSent = true;
-            if (ReminderSchedule.IsDue(task, State.Settings.Reminders, now))
-                State.DueReminderDeliveries[task.Id] = ReminderSchedule.DueAt(task, State.Settings.Reminders)!.Value;
-        }
-        var title = due.Count == 1 ? due[0].Title : $"{due.Count} 项待办已到提醒时间";
-        if (!_enableSystemIntegration || !DesktopNotifications.TryShow(due.Select(task => (task.Title, task.Id)).ToArray()))
-            Notify("待办提醒",title);
-        Announce("待办提醒："+title,due[0].Id);
-        _reminderPlayback.Show(State.Settings.Reminders,title);
-        SaveAndRefresh();
-    }
+    private void CheckReminders() => ProcessReminders(DateTime.Now);
 
     private bool UpdateReminderHighlights()
     {
@@ -833,10 +803,11 @@ public sealed partial class AppRuntime : IDisposable
             _cachedReminderHighlightColor = color;
         }
         var now = DateTime.Now;
+        var pending = State.ReminderInbox.ToHashSet();
         var changed = false;
         foreach (var task in State.Tasks)
         {
-            var highlighted = options.Highlight && ReminderSchedule.IsDue(task, options, now);
+            var highlighted = ReminderSchedule.Highlighted(task, options, now, pending.Contains(task.Id));
             if (highlighted == task.IsReminderHighlighted) continue;
             task.IsReminderHighlighted = highlighted;
             changed = true;

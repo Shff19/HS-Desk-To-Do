@@ -9,9 +9,9 @@ namespace DeskTodoWidget.Services;
 // Transparent WPF windows do not reliably receive native non-client resize hits.
 internal static class BorderResize
 {
-    public static void Attach(Window window, Action? completed = null)
+    public static IReadOnlyList<Thumb> Attach(Window window, Action? completed = null)
     {
-        if (window.Content is not UIElement content) return;
+        if (window.Content is not UIElement content) return [];
         window.Content = null;
         var root = new Grid();
         root.Children.Add(content);
@@ -37,6 +37,7 @@ internal static class BorderResize
             thumb.DragCompleted += (_, _) => completed?.Invoke();
             root.Children.Add(thumb);
         }
+        return root.Children.OfType<Thumb>().ToArray();
     }
 
     internal static void Resize(Window window, string edge, double dx, double dy)

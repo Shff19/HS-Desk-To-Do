@@ -3,20 +3,33 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="醒目便签"
         Width="540"
-        Height="650" MinHeight="480" MinWidth="460"
+        Height="640" MinHeight="380" MinWidth="410"
+        PreviewKeyDown="Editor_PreviewKeyDown"
+        Foreground="{DynamicResource TextBrush}"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource AppBackgroundBrush}">
-    <Grid Margin="22">
+    <Grid Margin="18,10,18,16">
         <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-        <Border Style="{StaticResource GlassCardStrong}" Padding="24">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="0,0,14,0">
-                <TextBlock x:Name="EditorTitleText" Text="新建醒目便签" FontFamily="Microsoft YaHei UI" FontSize="21" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-                <TextBlock Text="便签适合放置必须一眼看见的提醒；可以单独悬浮在桌面上。" FontFamily="Microsoft YaHei UI" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,5,0,20" />
-                <TextBlock Text="标题" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-                <TextBox x:Name="TitleBox" Margin="0,7,0,16" />
-                <TextBlock Text="醒目颜色" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-                <ComboBox x:Name="ColorBox" Margin="0,7,0,16">
+        <Border Style="{StaticResource GlassCardStrong}" Padding="16,14,6,12">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="0,0,10,0">
+                <TextBlock Text="便签标题" FontWeight="SemiBold" />
+                <TextBox x:Name="TitleBox" Margin="0,6,0,14" AutomationProperties.Name="便签标题" />
+                <WrapPanel Margin="0,0,0,12">
+                    <CheckBox x:Name="DesktopVisibleCheckBox" Content="在桌面显示" Margin="0,0,20,5" />
+                    <CheckBox x:Name="PinOnTopCheckBox" Content="置顶" Margin="0,0,20,5" />
+                    <CheckBox x:Name="SectionsCheck" Content="分段复制" Margin="0,0,0,5" Checked="Mode_Changed" Unchecked="Mode_Changed" />
+                </WrapPanel>
+                <TextBlock x:Name="ContentLabel" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6">正文</TextBlock>
+                <TextBox x:Name="ContentBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                         Height="184" AutomationProperties.Name="便签正文" />
+                <StackPanel x:Name="SectionsEditor" Visibility="Collapsed">
+                    <StackPanel x:Name="SectionRows"/>
+                    <Button x:Name="AddSectionButton" Content="＋ 添加一段" Style="{StaticResource GhostButton}"
+                            Click="AddSection_Click" HorizontalAlignment="Left" />
+                </StackPanel>
+                <TextBlock Text="标记颜色" FontWeight="SemiBold" Margin="0,16,0,0" />
+                <ComboBox x:Name="ColorBox" Margin="0,6,0,14" AutomationProperties.Name="标记颜色">
                     <ComboBoxItem Tag="#FFF4B8" Content="柔黄 · 普通提醒" />
                     <ComboBoxItem Tag="#FFD6D6" Content="浅红 · 紧急提醒" />
                     <ComboBoxItem Tag="#D9F7E6" Content="浅绿 · 已准备好" />
@@ -33,15 +46,51 @@
                     <ComboBoxItem Tag="#D9D5C7" Content="沙色 · 归档" />
                     <ComboBoxItem Tag="#D5F0D2" Content="鼠尾草 · 已确认" />
                 </ComboBox>
-                <TextBlock Text="内容" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-                <TextBox x:Name="ContentBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="128" Margin="0,7,0,14" />
-                <CheckBox x:Name="DesktopVisibleCheckBox" Content="在桌面显示这张便签" FontFamily="Microsoft YaHei UI" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8" />
-                <CheckBox x:Name="PinOnTopCheckBox" Content="置顶显示（适合重要提醒）" FontFamily="Microsoft YaHei UI" Foreground="{DynamicResource TextBrush}" />
+                <CheckBox x:Name="CustomCheck" Content="独立外观" Checked="Custom_Changed" Unchecked="Custom_Changed" />
+                <StackPanel x:Name="AppearancePanel" Visibility="Collapsed">
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="88"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,10,0">
+                            <TextBlock Text="字体" Margin="0,0,0,4"/>
+                            <ComboBox x:Name="FontBox" AutomationProperties.Name="便签字体" MaxDropDownHeight="240"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="字号" Margin="0,0,0,4"/>
+                            <ComboBox x:Name="SizeBox" AutomationProperties.Name="便签字号"/>
+                        </StackPanel>
+                    </Grid>
+                    <UniformGrid Columns="2" Margin="0,10,0,0">
+                        <StackPanel Margin="0,0,10,0">
+                            <TextBlock Text="文字色" Margin="0,0,0,4"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="4,0,0,0" Padding="8,2" Click="PickText_Click">选色</Button>
+                                <TextBox x:Name="TextColorBox" Padding="7,0" AutomationProperties.Name="文字色 #RRGGBB"/>
+                            </DockPanel>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="背景色" Margin="0,0,0,4"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="4,0,0,0" Padding="8,2" Click="PickBackground_Click">选色</Button>
+                                <TextBox x:Name="BackgroundBox" Padding="7,0" AutomationProperties.Name="背景色 #RRGGBB"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </UniformGrid>
+                    <DockPanel Margin="0,14,0,12">
+                        <TextBlock DockPanel.Dock="Left" Text="背景不透明度" Margin="0,0,12,0"/>
+                        <TextBlock DockPanel.Dock="Right" Width="48" TextAlignment="Right" Text="{Binding ElementName=OpacitySlider,Path=Value,StringFormat={}{0:F0}%}"/>
+                        <Slider x:Name="OpacitySlider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="便签背景不透明度"/>
+                    </DockPanel>
+                    <Border x:Name="PreviewPaper" CornerRadius="10" Padding="12">
+                        <TextBlock x:Name="PreviewText" TextWrapping="Wrap">便签预览 · 记得核对清单</TextBlock>
+                    </Border>
+                    <TextBlock x:Name="ContrastHint" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"/>
+                </StackPanel>
             </StackPanel></ScrollViewer>
         </Border>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Style="{StaticResource GhostButton}" Click="Cancel_Click" Margin="0,0,8,0" IsCancel="True">取消</Button>
-            <Button Click="Save_Click" IsDefault="True">保存便签</Button>
-        </StackPanel>
+        <DockPanel Grid.Row="1" Margin="0,12,0,0">
+            <Button x:Name="SaveButton" DockPanel.Dock="Right" Click="Save_Click" IsDefault="True">保存便签</Button>
+            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,8,0" IsCancel="True">取消</Button>
+            <TextBlock Text="Ctrl+Enter 保存" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}"/>
+        </DockPanel>
     </Grid>
 </Window>

@@ -243,7 +243,9 @@ internal static partial class RegressionValidation
             candidates.SelectedValue = task;
             Check(candidates.Text.Contains("建议") && candidates.Text.Contains(task.Title), "Yesterday's unfinished manuscript must be available as a suggestion.");
             Descendants(actions).OfType<Button>().Single(b => Equals(b.Content, "加入今天")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var row = Named<StackPanel>(widget, "TaskPanel").Children.OfType<Border>().Single();
+            var todayRows = Named<StackPanel>(widget, "TaskPanel").Children.OfType<Border>().ToList();
+            Check(todayRows.Select(r => r.Tag).SequenceEqual(new[] { task, urgent }), "Today must keep dated work after manually selected plans.");
+            var row = todayRows[0];
             Check(Descendants(row).OfType<TextBlock>().Any(t => t.Text == "核对术语表"), "The floating row must name the actual next step.");
             Descendants(row).OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(!task.IsCompleted && task.NextStep?.Title == "汇总", "Checking a named next step must not complete its parent.");
@@ -276,6 +278,11 @@ internal static partial class RegressionValidation
             runtime.ApplyJobAction(job.Id, JobActionKind.RecordWaiver, null, "测试弃权");
             Check(Named<StackPanel>(widget, "TaskPanel").IsVisible && !Named<StackPanel>(widget, "IntakeBody").IsVisible,
                 "Archived-only workspaces must return to the personal list with the intake folded.");
+            var filters = Named<Expander>(widget, "FilterExpander");
+            filters.IsExpanded = true;
+            DrainDispatcher();
+            Check(Named<Button>(widget, "IdleIntakeToggle").IsVisible && !Named<Border>(widget, "IntakeSlot").IsVisible,
+                "Idle job intake belongs in the filter panel without consuming a list row.");
             Named<Button>(widget, "IdleIntakeToggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(Named<Button>(widget, "ImportJobButton").IsVisible, "The first new job must be reachable from an idle workspace.");
             runtime.IngestJobText("未识别示例");
